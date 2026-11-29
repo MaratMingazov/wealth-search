@@ -2,6 +2,7 @@ package com.wealthsearch.api
 
 import com.wealthsearch.domain.Client
 import com.wealthsearch.domain.NewClient
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
@@ -37,6 +38,8 @@ class CreateClientRequest(
 	@field:Size(max = 2000)
 	val description: String? = description?.trim()
 
+	// Non-null in Kotlin (missing → empty list), but optional in the JSON contract.
+	@field:Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED)
 	@field:Size(max = 20)
 	val socialLinks: List<@NotBlank String?> = socialLinks.orEmpty().map { it?.trim() }
 
