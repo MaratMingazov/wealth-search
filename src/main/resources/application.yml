@@ -1,6 +1,9 @@
 spring:
   application:
     name: wealth-search
+  jackson:
+    # The API contract uses snake_case (first_name, client_id, ...).
+    property-naming-strategy: SNAKE_CASE
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/wealth_search}
     username: ${DB_USERNAME:wealth_search}

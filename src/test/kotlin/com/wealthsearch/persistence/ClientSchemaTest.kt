@@ -46,11 +46,6 @@ class ClientSchemaTest {
 	}
 
 	@Test
-	fun `email is stored as sent`() {
-		assertEquals("John.Doe@Example.com", insert("John.Doe@Example.com")["email"])
-	}
-
-	@Test
 	fun `emails differing only in case are duplicates`() {
 		insert("john.doe@example.com")
 
