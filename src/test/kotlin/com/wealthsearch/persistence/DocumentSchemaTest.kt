@@ -1,5 +1,6 @@
 package com.wealthsearch.persistence
 
+import com.wealthsearch.TestVectors.DIMENSIONS
 import com.wealthsearch.TestcontainersConfiguration
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -124,7 +125,15 @@ class DocumentSchemaTest {
 		assertEquals(1.0, similarity, 1e-6)
 	}
 
-	companion object {
-		const val DIMENSIONS = 1024
+	@Test
+	fun `embedding column has the dimension the tests use`() {
+		// For vector(N), pgvector keeps N as the column's type modifier.
+		val dimensions = jdbc.sql(
+			"SELECT atttypmod FROM pg_attribute WHERE attrelid = 'document_chunk'::regclass AND attname = 'embedding'",
+		)
+			.query(Int::class.java)
+			.single()
+
+		assertEquals(DIMENSIONS, dimensions)
 	}
 }

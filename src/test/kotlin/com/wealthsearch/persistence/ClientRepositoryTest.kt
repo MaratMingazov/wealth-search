@@ -9,6 +9,7 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest
 import org.springframework.context.annotation.Import
 import org.springframework.dao.DuplicateKeyException
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
@@ -27,6 +28,14 @@ class ClientRepositoryTest {
 		description = "Retired surgeon",
 		socialLinks = listOf("https://linkedin.com/in/johndoe", "https://x.com/jd"),
 	)
+
+	@Test
+	fun `exists only for a stored client`() {
+		val stored = clients.insert(john)
+
+		assertEquals(true, clients.exists(stored.id))
+		assertEquals(false, clients.exists(UUID.randomUUID()))
+	}
 
 	@Test
 	fun `insert returns the stored client with a generated id`() {
