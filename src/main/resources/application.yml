@@ -20,6 +20,14 @@ spring:
       embedding:
         # Fixes the vector dimension in the schema (vector(1024) in V2): changing it needs a migration.
         model: mxbai-embed-large
+        # Chunks are cut well below the model window; fail loudly instead of silently dropping the end of a text.
+        truncate: false
+
+wealth-search:
+  embedding:
+    # Instructions some models expect before the text (nomic-embed-text: "search_document: ").
+    # mxbai-embed-large needs none for documents.
+    document-prefix: ""
 
 server:
   port: ${SERVER_PORT:8080}
