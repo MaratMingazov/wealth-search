@@ -10,6 +10,16 @@ spring:
     password: ${DB_PASSWORD:wealth_search}
     hikari:
       connection-timeout: 3000
+  ai:
+    model:
+      # Only embeddings are used; the Ollama starter would also configure chat and decision models.
+      chat: none
+      decision: none
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      embedding:
+        # Fixes the vector dimension in the schema (vector(1024) in V2): changing it needs a migration.
+        model: mxbai-embed-large
 
 server:
   port: ${SERVER_PORT:8080}

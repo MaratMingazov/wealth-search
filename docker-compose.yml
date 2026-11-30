@@ -15,5 +15,31 @@ services:
       timeout: 3s
       retries: 15
 
+  ollama:
+    image: ollama/ollama:0.40.19
+    ports:
+      - "11434:11434"
+    volumes:
+      # Models are kept between restarts: the first start downloads ~670 MB, later starts reuse it.
+      - ollama-data:/root/.ollama
+    # Start the server, wait until it answers, then pull the embedding model. The pull runs on every start but is
+    # quick once the model is in the volume; if it fails (e.g. offline), the server keeps running with what it has.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        ollama serve &
+        until ollama list > /dev/null 2>&1; do sleep 1; done
+        ollama pull mxbai-embed-large
+        wait
+    # Healthy only once the model is available, not merely when the server is up.
+    healthcheck:
+      test: ["CMD", "ollama", "show", "mxbai-embed-large"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 10m
+
 volumes:
   postgres-data:
+  ollama-data:
