@@ -1,7 +1,6 @@
 package com.wealthsearch.service
 
 import com.wealthsearch.persistence.ClientRepository
-import com.wealthsearch.service.ClientService.Companion.SEARCH_LIMIT
 import com.wealthsearch.service.ClientService.Companion.splitIntoWords
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -29,16 +28,16 @@ class ClientServiceSearchTest {
 	@Test
 	fun `passes the words and the limit to the repository`() {
 		val repository = mock<ClientRepository>()
-		ClientService(repository).search(" john  doe ")
+		ClientService(repository).search(" john  doe ", limit = 7)
 
-		verify(repository).search(listOf("john", "doe"), SEARCH_LIMIT)
+		verify(repository).search(listOf("john", "doe"), 7)
 	}
 
 	@Test
 	fun `a blank query does not reach the repository`() {
 		val repository = mock<ClientRepository>()
 
-		assertEquals(emptyList(), ClientService(repository).search("   "))
+		assertEquals(emptyList(), ClientService(repository).search("   ", limit = 10))
 		verify(repository, never()).search(any(), any())
 	}
 }

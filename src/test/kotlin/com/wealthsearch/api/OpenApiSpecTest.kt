@@ -1,6 +1,7 @@
 package com.wealthsearch.api
 
 import com.wealthsearch.TestcontainersConfiguration
+import com.wealthsearch.domain.ClientMatch
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -30,7 +31,8 @@ class OpenApiSpecTest {
 
 	private fun at(pointer: String): JsonNode = spec.at(pointer)
 	private fun keys(pointer: String): Set<String> = at(pointer).properties().map { it.key }.toSet()
-	private fun strings(pointer: String): Set<String> = at(pointer).let { a -> (0 until a.size()).map { a[it].asString() } }.toSet()
+	private fun elements(array: JsonNode): List<JsonNode> = (0 until array.size()).map { array[it] }
+	private fun strings(pointer: String): Set<String> = elements(at(pointer)).map { it.asString() }.toSet()
 	private fun ref(pointer: String): String = at("$pointer/\$ref").asString()
 
 	private val clientFields = setOf("id", "first_name", "last_name", "email", "description", "social_links")
@@ -63,6 +65,46 @@ class OpenApiSpecTest {
 			)
 		}
 		assertEquals(setOf("title", "status", "detail", "errors"), keys("/components/schemas/Problem/properties"))
+	}
+
+	private val search = "/paths/~1search/get"
+
+	/** Own properties of a schema that springdoc renders as `allOf: [parent, {properties}]`. */
+	private fun ownProperties(schema: String): JsonNode =
+		elements(at("/components/schemas/$schema/allOf")).first { it.has("properties") }.get("properties")
+
+	@Test
+	fun `GET search documents q and its responses`() {
+		assertEquals("q", at("$search/parameters/0/name").asString())
+		assertEquals(true, at("$search/parameters/0/required").asBoolean())
+		assertEquals(2, at("$search/parameters/0/schema/minLength").asInt())
+
+		assertEquals(setOf("200", "400"), keys("$search/responses"))
+		assertEquals("#/components/schemas/Problem", ref("$search/responses/400/content/application~1problem+json/schema"))
+	}
+
+	@Test
+	fun `GET search items are typed results`() {
+		val items = at("$search/responses/200/content/application~1json/schema/items")
+		assertEquals("array", at("$search/responses/200/content/application~1json/schema/type").asString())
+		assertEquals(listOf("#/components/schemas/ClientSearchHit"), elements(items.get("oneOf")).map { it.get("\$ref").asString() })
+		assertEquals(
+			"#/components/schemas/ClientSearchHit",
+			at("/components/schemas/SearchHitResponse/discriminator/mapping/client").asString(),
+		)
+
+		val client = ownProperties("ClientSearchHit")
+		assertEquals(setOf("type", "match", "client"), client.properties().map { it.key }.toSet())
+		assertEquals(listOf("client"), elements(client.get("type").get("enum")).map { it.asString() })
+		assertEquals("#/components/schemas/ClientResponse", client.get("client").get("\$ref").asString())
+	}
+
+	@Test
+	fun `documented match values are exactly ClientMatch, in its order`() {
+		assertEquals(
+			ClientMatch.entries.map { it.name.lowercase() },
+			elements(ownProperties("ClientSearchHit").get("match").get("enum")).map { it.asString() },
+		)
 	}
 
 	@Test

@@ -54,6 +54,10 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
 	fun handleEmailExists(e: EmailAlreadyExistsException): ProblemDetail =
 		ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.message ?: "Email already exists")
 
+	@ExceptionHandler(InvalidSearchQueryException::class)
+	fun handleInvalidQuery(e: InvalidSearchQueryException): ProblemDetail =
+		ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.message ?: "Invalid query")
+
 	@ExceptionHandler(Exception::class)
 	fun handleUnexpected(e: Exception, request: HttpServletRequest): ProblemDetail {
 		log.error("Unexpected error on {} {}", request.method, request.requestURI, e)

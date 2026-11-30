@@ -11,5 +11,11 @@ import org.springframework.stereotype.Service
 @Service
 class SearchService(private val clients: ClientService) {
 
-	fun search(query: String): List<SearchHit> = clients.search(query) // + documents, once they exist
+	fun search(query: String): List<SearchHit> =
+		clients.search(query, CLIENT_LIMIT) // + documents.search(query, DOCUMENT_LIMIT), once they exist
+
+	companion object {
+		const val CLIENT_LIMIT = 10
+		const val DOCUMENT_LIMIT = 10
+	}
 }
