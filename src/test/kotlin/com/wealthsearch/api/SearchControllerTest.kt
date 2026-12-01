@@ -6,7 +6,9 @@ import com.wealthsearch.domain.ClientMatch
 import com.wealthsearch.domain.ClientSummary
 import com.wealthsearch.domain.Document
 import com.wealthsearch.domain.DocumentHit
+import com.wealthsearch.embedding.EmbeddingUnavailableException
 import com.wealthsearch.service.SearchService
+import org.springframework.web.client.ResourceAccessException
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.never
@@ -95,6 +97,17 @@ class SearchControllerTest {
 			jsonPath("$[0].client.email") { doesNotExist() }
 			jsonPath("$[0].snippet") { value("Supply address: 12 High Street.") }
 			jsonPath("$[0].match") { doesNotExist() }
+		}
+	}
+
+	@Test
+	fun `returns 503 when the embedding model is unavailable`() {
+		whenever(search.search(any())).thenThrow(EmbeddingUnavailableException(ResourceAccessException("Read timed out")))
+
+		mockMvc.get("/search") { param("q", "address proof") }.andExpect {
+			status { isServiceUnavailable() }
+			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+			jsonPath("$.detail") { value("Document indexing and search are temporarily unavailable, try again later") }
 		}
 	}
 

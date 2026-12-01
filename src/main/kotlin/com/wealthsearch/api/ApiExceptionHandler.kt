@@ -1,5 +1,6 @@
 package com.wealthsearch.api
 
+import com.wealthsearch.embedding.EmbeddingUnavailableException
 import com.wealthsearch.service.ClientNotFoundException
 import com.wealthsearch.service.EmailAlreadyExistsException
 import jakarta.servlet.http.HttpServletRequest
@@ -58,6 +59,15 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
 	@ExceptionHandler(ClientNotFoundException::class)
 	fun handleClientNotFound(e: ClientNotFoundException): ProblemDetail =
 		ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.message ?: "Client not found")
+
+	@ExceptionHandler(EmbeddingUnavailableException::class)
+	fun handleEmbeddingUnavailable(e: EmbeddingUnavailableException, request: HttpServletRequest): ProblemDetail {
+		log.warn("Embedding model unavailable on {} {}: {}", request.method, request.requestURI, e.cause?.toString())
+		return ProblemDetail.forStatusAndDetail(
+			HttpStatus.SERVICE_UNAVAILABLE,
+			"Document indexing and search are temporarily unavailable, try again later",
+		)
+	}
 
 	@ExceptionHandler(InvalidSearchQueryException::class)
 	fun handleInvalidQuery(e: InvalidSearchQueryException): ProblemDetail =

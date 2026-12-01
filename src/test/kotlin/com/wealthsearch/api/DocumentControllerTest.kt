@@ -2,6 +2,8 @@ package com.wealthsearch.api
 
 import com.wealthsearch.domain.Document
 import com.wealthsearch.domain.NewDocument
+import com.wealthsearch.embedding.EmbeddingUnavailableException
+import org.springframework.web.client.ResourceAccessException
 import com.wealthsearch.service.ClientNotFoundException
 import com.wealthsearch.service.DocumentService
 import org.hamcrest.Matchers.contains
@@ -114,6 +116,18 @@ class DocumentControllerTest {
 		postDocument("""{"title": """).andExpect {
 			status { isBadRequest() }
 			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+		}
+	}
+
+	@Test
+	fun `returns 503 when the embedding model is unavailable`() {
+		whenever(documents.create(eq(clientId), any()))
+			.thenThrow(EmbeddingUnavailableException(ResourceAccessException("Connection refused to ollama:11434")))
+
+		postDocument("""{"title": "Bill", "content": "Text"}""").andExpect {
+			status { isServiceUnavailable() }
+			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+			jsonPath("$.detail") { value("Document indexing and search are temporarily unavailable, try again later") }
 		}
 	}
 

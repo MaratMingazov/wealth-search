@@ -42,6 +42,11 @@ takes seconds.""",
 		description = "Client not found",
 		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
 	)
+	@ApiResponse(
+		responseCode = "503",
+		description = "The embedding model is unavailable; nothing is stored, the request can be retried",
+		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
+	)
 	fun create(@PathVariable id: UUID, @Valid @RequestBody request: CreateDocumentRequest): DocumentResponse =
 		DocumentResponse.from(documents.create(id, request.toNewDocument()))
 }

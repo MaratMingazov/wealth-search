@@ -2,9 +2,17 @@ package com.wealthsearch.embedding
 
 import com.wealthsearch.FakeEmbeddingModel
 import org.junit.jupiter.api.Test
+import org.springframework.ai.document.Document
+import org.springframework.ai.embedding.EmbeddingModel
+import org.springframework.ai.embedding.EmbeddingRequest
+import org.springframework.ai.embedding.EmbeddingResponse
+import org.springframework.ai.retry.NonTransientAiException
+import org.springframework.ai.retry.TransientAiException
+import org.springframework.web.client.ResourceAccessException
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 
 class EmbedderTest {
 
@@ -31,6 +39,36 @@ class EmbedderTest {
 	@Test
 	fun `no chunks is rejected`() {
 		assertFailsWith<IllegalArgumentException> { embedder().embedChunks("Passport", emptyList()) }
+	}
+
+	/** A model that fails every call with [error]. */
+	private fun failingWith(error: RuntimeException) = Embedder(
+		object : EmbeddingModel {
+			override fun call(request: EmbeddingRequest): EmbeddingResponse = throw error
+			override fun embed(document: Document): FloatArray = throw error
+		},
+		documentPrefix = "",
+		queryPrefix = "",
+	)
+
+	@Test
+	fun `an unreachable or failing model is reported as unavailable`() {
+		val outages = listOf(
+			ResourceAccessException("I/O error: Connection refused"),
+			TransientAiException("HTTP 500 - model runner has unexpectedly stopped"),
+		)
+		for (outage in outages) {
+			val embedder = failingWith(outage)
+			assertSame(outage, assertFailsWith<EmbeddingUnavailableException> { embedder.embedQuery("tax") }.cause)
+			assertSame(outage, assertFailsWith<EmbeddingUnavailableException> { embedder.embedChunks("Bill", listOf("x")) }.cause)
+		}
+	}
+
+	@Test
+	fun `a request the model rejects is not an outage`() {
+		val rejected = NonTransientAiException("HTTP 400 - the input length exceeds the context length")
+
+		assertSame(rejected, assertFailsWith<NonTransientAiException> { failingWith(rejected).embedQuery("tax") })
 	}
 
 	@Test

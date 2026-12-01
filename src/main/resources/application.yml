@@ -10,6 +10,12 @@ spring:
     password: ${DB_PASSWORD:wealth_search}
     hikari:
       connection-timeout: 3000
+  http:
+    clients:
+      # The only HTTP client is the one to Ollama. Without timeouts a hung model server holds the request forever.
+      connect-timeout: 2s
+      # The model answers once all chunks are embedded: up to ~15 s for the largest document on CPU (10 chunks).
+      read-timeout: 30s
   ai:
     model:
       # Only embeddings are used; the Ollama starter would also configure chat and decision models.

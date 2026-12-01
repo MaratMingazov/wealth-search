@@ -43,6 +43,11 @@ Nothing found is an empty array.""",
 		description = "`q` is missing, or shorter than 2 characters after trimming",
 		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
 	)
+	@ApiResponse(
+		responseCode = "503",
+		description = "The embedding model is unavailable, so documents cannot be searched; the request can be retried",
+		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
+	)
 	fun search(
 		@Parameter(description = "Search text; at least 2 characters after trimming.", schema = Schema(minLength = MIN_QUERY_LENGTH))
 		@RequestParam q: String,
