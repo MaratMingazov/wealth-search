@@ -120,16 +120,29 @@ class OpenApiSpecTest {
 	fun `GET search items are typed results`() {
 		val items = at("$search/responses/200/content/application~1json/schema/items")
 		assertEquals("array", at("$search/responses/200/content/application~1json/schema/type").asString())
-		assertEquals(listOf("#/components/schemas/ClientSearchHit"), elements(items.get("oneOf")).map { it.get("\$ref").asString() })
 		assertEquals(
-			"#/components/schemas/ClientSearchHit",
-			at("/components/schemas/SearchHitResponse/discriminator/mapping/client").asString(),
+			listOf("#/components/schemas/ClientSearchHit", "#/components/schemas/DocumentSearchHit"),
+			elements(items.get("oneOf")).map { it.get("\$ref").asString() },
 		)
+		for (type in listOf("client", "document")) {
+			assertEquals(
+				"#/components/schemas/${type.replaceFirstChar { it.uppercase() }}SearchHit",
+				at("/components/schemas/SearchHitResponse/discriminator/mapping/$type").asString(),
+			)
+		}
 
 		val client = ownProperties("ClientSearchHit")
 		assertEquals(setOf("type", "match", "client"), client.properties().map { it.key }.toSet())
 		assertEquals(listOf("client"), elements(client.get("type").get("enum")).map { it.asString() })
 		assertEquals("#/components/schemas/ClientResponse", client.get("client").get("\$ref").asString())
+
+		val document = ownProperties("DocumentSearchHit")
+		assertEquals(setOf("type", "score", "document", "client", "snippet"), document.properties().map { it.key }.toSet())
+		assertEquals(listOf("document"), elements(document.get("type").get("enum")).map { it.asString() })
+		// The same Document schema as POST /clients/{id}/documents returns.
+		assertEquals("#/components/schemas/DocumentResponse", document.get("document").get("\$ref").asString())
+		assertEquals("#/components/schemas/ClientSummary", document.get("client").get("\$ref").asString())
+		assertEquals(setOf("id", "first_name", "last_name"), keys("/components/schemas/ClientSummary/properties"))
 	}
 
 	@Test

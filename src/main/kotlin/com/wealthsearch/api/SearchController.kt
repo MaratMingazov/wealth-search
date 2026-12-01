@@ -25,9 +25,16 @@ class SearchController(private val search: SearchService) {
 	@GetMapping("/search", produces = [MediaType.APPLICATION_JSON_VALUE])
 	@Operation(
 		summary = "Search clients and documents",
-		description = """Clients come first, then documents. Clients are matched lexically: every word of `q` must
-occur (case-insensitive) in the first name, last name, email or description; they are ordered by `match`.
-Up to ${SearchService.CLIENT_LIMIT} clients. Nothing found is an empty array.""",
+		description = """Clients come first, then documents; the two are ranked separately.
+
+Clients are matched lexically: every word of `q` must occur (case-insensitive) in the first name, last name,
+email or description; they are ordered by `match`. Up to ${SearchService.CLIENT_LIMIT} clients.
+
+Documents are matched by meaning (`address proof` finds a utility bill): `q` is compared with every passage of
+every document, a document scores as its closest passage, and documents below a relevance threshold are left out.
+They are ordered by `score`. Up to ${SearchService.DOCUMENT_LIMIT} documents.
+
+Nothing found is an empty array.""",
 		operationId = "search",
 	)
 	@ApiResponse(responseCode = "200", description = "Results, possibly empty")

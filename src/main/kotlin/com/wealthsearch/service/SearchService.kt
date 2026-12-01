@@ -9,10 +9,13 @@ import org.springframework.stereotype.Service
  * The two kinds of relevance are on different scales, so they are not merged into one ranking.
  */
 @Service
-class SearchService(private val clients: ClientService) {
+class SearchService(
+	private val clients: ClientService,
+	private val documents: DocumentService,
+) {
 
 	fun search(query: String): List<SearchHit> =
-		clients.search(query, CLIENT_LIMIT) // + documents.search(query, DOCUMENT_LIMIT), once they exist
+		clients.search(query, CLIENT_LIMIT) + documents.search(query, DOCUMENT_LIMIT)
 
 	companion object {
 		const val CLIENT_LIMIT = 10

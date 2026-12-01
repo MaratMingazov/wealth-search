@@ -28,9 +28,10 @@ import kotlin.test.assertTrue
 
 /**
  * Real Postgres and real transactions (not a test transaction rolled back after each test), so the
- * "fully searchable or not stored" guarantee is observable. The model is the fake.
+ * "fully searchable or not stored" guarantee is observable. The model is the fake, whose scores are on another
+ * scale than the real model's, so the configured threshold is replaced; thresholds are tested explicitly.
  */
-@SpringBootTest
+@SpringBootTest(properties = ["wealth-search.search.min-document-score=0.0"])
 @Import(TestcontainersConfiguration::class, FakeEmbeddingConfiguration::class)
 class DocumentServiceTest {
 

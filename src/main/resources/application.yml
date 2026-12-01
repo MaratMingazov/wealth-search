@@ -32,8 +32,9 @@ wealth-search:
     query-prefix: "Represent this sentence for searching relevant passages: "
   search:
     # Documents whose closest chunk is less similar to the query than this are not relevant.
-    # Depends on the model. Temporary: 0.0 cuts only opposite meanings, until measured on mxbai-embed-large (step 6b).
-    min-document-score: 0.0
+    # Depends on the model. Measured on mxbai-embed-large (ThresholdMeasurement): off-topic queries score at most
+    # 0.446, relevant documents at least 0.478. It does not separate relevant from irrelevant on-topic documents.
+    min-document-score: 0.46
 
 server:
   port: ${SERVER_PORT:8080}

@@ -34,7 +34,7 @@ data class DocumentHit(
 	val client: ClientSummary,
 	val score: Double,
 	val snippet: String,
-)
+) : SearchHit
 
 /** A piece of a document's content and the embedding computed for it. */
 class EmbeddedChunk(
