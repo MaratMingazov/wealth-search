@@ -58,3 +58,20 @@ kotlin {
 tasks.withType<Test> {
 	useJUnitPlatform()
 }
+
+// Search-quality tests need the real embedding model (Ollama from docker-compose) and take minutes,
+// so they are kept out of `test` and run on their own: ./gradlew qualityTest
+tasks.test {
+	useJUnitPlatform { excludeTags("quality") }
+}
+
+tasks.register<Test>("qualityTest") {
+	description = "Search quality against the real embedding model; needs Ollama (docker compose up -d)."
+	group = "verification"
+	testClassesDirs = sourceSets.test.get().output.classesDirs
+	classpath = sourceSets.test.get().runtimeClasspath
+	useJUnitPlatform { includeTags("quality") }
+	testLogging { showStandardStreams = true }
+	// The results depend on the model outside Gradle's view: never consider them up to date.
+	outputs.upToDateWhen { false }
+}
