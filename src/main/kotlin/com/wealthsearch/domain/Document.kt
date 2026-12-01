@@ -17,6 +17,25 @@ data class Document(
 	val createdAt: OffsetDateTime,
 )
 
+/** Who a found document belongs to: enough to show it, without the client's full record. */
+data class ClientSummary(
+	val id: UUID,
+	val firstName: String,
+	val lastName: String,
+)
+
+/**
+ * A document found by meaning. [score] is the cosine similarity between the query and the document's closest
+ * chunk (higher is closer; comparable only between documents of one query); [snippet] is that chunk's text,
+ * i.e. why the document was found.
+ */
+data class DocumentHit(
+	val document: Document,
+	val client: ClientSummary,
+	val score: Double,
+	val snippet: String,
+)
+
 /** A piece of a document's content and the embedding computed for it. */
 class EmbeddedChunk(
 	val content: String,

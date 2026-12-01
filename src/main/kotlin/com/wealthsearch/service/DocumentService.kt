@@ -1,11 +1,13 @@
 package com.wealthsearch.service
 
 import com.wealthsearch.domain.Document
+import com.wealthsearch.domain.DocumentHit
 import com.wealthsearch.domain.EmbeddedChunk
 import com.wealthsearch.domain.NewDocument
 import com.wealthsearch.embedding.Embedder
 import com.wealthsearch.persistence.ClientRepository
 import com.wealthsearch.persistence.DocumentRepository
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
@@ -19,7 +21,15 @@ class DocumentService(
 	private val chunker: Chunker,
 	private val embedder: Embedder,
 	private val transaction: TransactionTemplate,
+	@Value("\${wealth-search.search.min-document-score}") private val minScore: Double,
 ) {
+
+	/**
+	 * Documents closest in meaning to [query], best first, at most [limit]; documents below the relevance
+	 * threshold are left out, so a query unrelated to every document finds nothing.
+	 */
+	fun search(query: String, limit: Int): List<DocumentHit> =
+		documents.search(embedder.embedQuery(query), minScore, limit)
 
 	/**
 	 * Stores a document and makes it searchable: cuts the content into chunks, embeds them, and saves the document

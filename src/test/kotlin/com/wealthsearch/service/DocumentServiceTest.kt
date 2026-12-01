@@ -67,9 +67,9 @@ class DocumentServiceTest {
 			.query { rs, _ -> rs.getString("content") }
 			.list()
 
-	/** The service with another model, sharing the real database and transactions. */
-	private fun serviceWith(model: EmbeddingModel) =
-		DocumentService(clients, documents, chunker, Embedder(model, documentPrefix = ""), transaction)
+	/** The service with another model or threshold, sharing the real database and transactions. */
+	private fun serviceWith(model: EmbeddingModel, minScore: Double = 0.0) =
+		DocumentService(clients, documents, chunker, Embedder(model, documentPrefix = "", queryPrefix = ""), transaction, minScore)
 
 	@Test
 	fun `stores the document and one chunk per piece of content`() {
@@ -114,6 +114,35 @@ class DocumentServiceTest {
 		assertFailsWith<DataIntegrityViolationException> { wrongDimension.create(clientId, bill) }
 
 		assertEquals(0, documentCount())
+	}
+
+	/** A word no other document in the shared database contains, so the fake model ranks this document first. */
+	private fun uniqueWord() = "w" + UUID.randomUUID().toString().replace("-", "")
+
+	@Test
+	fun `search finds a document by its words, with its client and the matching chunk`() {
+		val word = uniqueWord()
+		val stored = service.create(clientId, NewDocument("Electricity bill", "Account holder: John Doe. Reference $word."))
+		model.received.clear()
+
+		val hit = service.search("$word bill", limit = 10).first()
+
+		assertEquals(stored, hit.document)
+		assertEquals(clientId, hit.client.id)
+		assertEquals("Account holder: John Doe. Reference $word.", hit.snippet)
+		// The query is embedded once, whole, with the configured query prefix.
+		assertEquals(1, model.received.size)
+		assertTrue(model.received.single().endsWith("$word bill"))
+	}
+
+	@Test
+	fun `search applies the relevance threshold`() {
+		val word = uniqueWord()
+		val stored = service.create(clientId, NewDocument("Electricity bill", "Account holder: John Doe. Reference $word."))
+
+		// The query shares one word of eight with the document: similar, but far from identical.
+		assertTrue(serviceWith(FakeEmbeddingModel(), minScore = 0.0).search(word, 10).any { it.document == stored })
+		assertTrue(serviceWith(FakeEmbeddingModel(), minScore = 0.9).search(word, 10).none { it.document == stored })
 	}
 
 	private class FailingModel : EmbeddingModel {

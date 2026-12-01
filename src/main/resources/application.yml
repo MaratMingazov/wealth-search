@@ -28,6 +28,12 @@ wealth-search:
     # Instructions some models expect before the text (nomic-embed-text: "search_document: ").
     # mxbai-embed-large needs none for documents.
     document-prefix: ""
+    # mxbai-embed-large's model card asks for this instruction before queries; whether it helps is measured (E2).
+    query-prefix: "Represent this sentence for searching relevant passages: "
+  search:
+    # Documents whose closest chunk is less similar to the query than this are not relevant.
+    # Depends on the model. Temporary: 0.0 cuts only opposite meanings, until measured on mxbai-embed-large (step 6b).
+    min-document-score: 0.0
 
 server:
   port: ${SERVER_PORT:8080}

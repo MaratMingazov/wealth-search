@@ -2,6 +2,7 @@ package com.wealthsearch.persistence
 
 import com.wealthsearch.TestVectors.vector
 import com.wealthsearch.TestcontainersConfiguration
+import com.wealthsearch.domain.ClientSummary
 import com.wealthsearch.domain.EmbeddedChunk
 import com.wealthsearch.domain.NewClient
 import com.wealthsearch.domain.NewDocument
@@ -81,6 +82,68 @@ class DocumentRepositoryTest {
 		// The stored vectors are the ones sent: chunk 0 is the probe itself, chunk 1 is orthogonal to it.
 		assertEquals(0.0, rows[0].third, 1e-6)
 		assertEquals(1.0, rows[1].third, 1e-6)
+	}
+
+	/** Stores a document of the current client with one chunk per (text, vector) pair. */
+	private fun store(title: String, vararg chunks: Pair<String, FloatArray>): UUID {
+		val document = documents.insert(clientId, NewDocument(title, chunks.joinToString(" ") { it.first }))
+		documents.insertChunks(document.id, chunks.map { EmbeddedChunk(it.first, it.second) })
+		return document.id
+	}
+
+	// Cosine similarity to the query vector(0): vector(0) → 1.0, vector(0, 1) → 1/√2 ≈ 0.707, vector(2) → 0.0.
+	private val query = vector(0)
+
+	@Test
+	fun `search returns documents best first, scored by their closest chunk`() {
+		val partly = store("Partly", "half" to vector(0, 1))
+		val exact = store("Exact", "far" to vector(1), "close" to vector(0))
+		val unrelated = store("Unrelated", "other" to vector(2))
+
+		val hits = documents.search(query, minScore = -1.0, limit = 10)
+
+		assertEquals(listOf(exact, partly, unrelated), hits.map { it.document.id })
+		assertEquals(listOf(1.0, 0.707, 0.0), hits.map { it.score }, 1e-3)
+		// One hit per document; the snippet is the chunk that scored, not the document's first chunk.
+		assertEquals(listOf("close", "half", "other"), hits.map { it.snippet })
+	}
+
+	@Test
+	fun `search leaves out documents below the threshold`() {
+		val exact = store("Exact", "close" to vector(0))
+		store("Partly", "half" to vector(0, 1))
+
+		assertEquals(listOf(exact), documents.search(query, minScore = 0.8, limit = 10).map { it.document.id })
+	}
+
+	@Test
+	fun `search returns at most limit documents`() {
+		val exact = store("Exact", "close" to vector(0))
+		store("Partly", "half" to vector(0, 1))
+
+		assertEquals(listOf(exact), documents.search(query, minScore = -1.0, limit = 1).map { it.document.id })
+	}
+
+	@Test
+	fun `search returns the whole document and its client`() {
+		val id = store("Electricity bill", "Account holder: John Doe." to vector(0), "Supply address: 12 High Street." to vector(1))
+
+		val hit = documents.search(query, minScore = -1.0, limit = 10).single()
+
+		assertEquals(id, hit.document.id)
+		assertEquals("Electricity bill", hit.document.title)
+		assertEquals("Account holder: John Doe. Supply address: 12 High Street.", hit.document.content)
+		assertEquals(ClientSummary(clientId, "John", "Doe"), hit.client)
+	}
+
+	@Test
+	fun `search finds nothing when there are no documents`() {
+		assertEquals(emptyList(), documents.search(query, minScore = -1.0, limit = 10))
+	}
+
+	private fun assertEquals(expected: List<Double>, actual: List<Double>, tolerance: Double) {
+		assertEquals(expected.size, actual.size)
+		expected.zip(actual).forEach { (e, a) -> assertEquals(e, a, tolerance) }
 	}
 
 	@Test

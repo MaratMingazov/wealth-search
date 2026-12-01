@@ -13,7 +13,14 @@ class Embedder(
 	private val model: EmbeddingModel,
 	/** Model-specific instruction put before every document text; mxbai-embed-large needs none. */
 	@Value("\${wealth-search.embedding.document-prefix:}") private val documentPrefix: String,
+	/** Model-specific instruction put before every search query. */
+	@Value("\${wealth-search.embedding.query-prefix:}") private val queryPrefix: String,
 ) {
+
+	/** The vector of a search query, embedded as a whole. */
+	fun embedQuery(query: String): FloatArray = model.embed(queryText(query))
+
+	internal fun queryText(query: String) = "$queryPrefix$query"
 
 	/**
 	 * One vector per chunk, in the same order, all in one model call. The model gets the document title with
