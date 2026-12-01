@@ -1,5 +1,6 @@
 package com.wealthsearch.api
 
+import com.wealthsearch.service.ClientNotFoundException
 import com.wealthsearch.service.EmailAlreadyExistsException
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
@@ -53,6 +54,10 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
 	@ExceptionHandler(EmailAlreadyExistsException::class)
 	fun handleEmailExists(e: EmailAlreadyExistsException): ProblemDetail =
 		ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.message ?: "Email already exists")
+
+	@ExceptionHandler(ClientNotFoundException::class)
+	fun handleClientNotFound(e: ClientNotFoundException): ProblemDetail =
+		ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.message ?: "Client not found")
 
 	@ExceptionHandler(InvalidSearchQueryException::class)
 	fun handleInvalidQuery(e: InvalidSearchQueryException): ProblemDetail =

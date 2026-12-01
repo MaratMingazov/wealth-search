@@ -67,6 +67,39 @@ class OpenApiSpecTest {
 		assertEquals(setOf("title", "status", "detail", "errors"), keys("/components/schemas/Problem/properties"))
 	}
 
+	private val createDocument = "/paths/~1clients~1{id}~1documents/post"
+
+	@Test
+	fun `POST documents request matches the contract`() {
+		assertEquals("id", at("$createDocument/parameters/0/name").asString())
+		assertEquals("uuid", at("$createDocument/parameters/0/schema/format").asString())
+		assertEquals(
+			"#/components/schemas/CreateDocumentRequest",
+			ref("$createDocument/requestBody/content/application~1json/schema"),
+		)
+		assertEquals(setOf("title", "content"), keys("/components/schemas/CreateDocumentRequest/properties"))
+		assertEquals(setOf("title", "content"), strings("/components/schemas/CreateDocumentRequest/required"))
+	}
+
+	@Test
+	fun `POST documents responses match the contract`() {
+		assertEquals(setOf("201", "400", "404"), keys("$createDocument/responses"))
+		assertEquals(
+			"#/components/schemas/DocumentResponse",
+			ref("$createDocument/responses/201/content/application~1json/schema"),
+		)
+		assertEquals(
+			setOf("id", "client_id", "title", "content", "created_at"),
+			keys("/components/schemas/DocumentResponse/properties"),
+		)
+		for (code in listOf("400", "404")) {
+			assertEquals(
+				"#/components/schemas/Problem",
+				ref("$createDocument/responses/$code/content/application~1problem+json/schema"),
+			)
+		}
+	}
+
 	private val search = "/paths/~1search/get"
 
 	/** Own properties of a schema that springdoc renders as `allOf: [parent, {properties}]`. */
