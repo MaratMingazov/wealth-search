@@ -63,6 +63,7 @@ class ThresholdMeasurement {
 
 	@BeforeAll
 	fun loadClients() {
+		QualityDataset.reset(jdbc)
 		clientIds = QualityDataset.loadClients(clients)
 	}
 
@@ -92,7 +93,7 @@ class ThresholdMeasurement {
 
 	/** Replaces all documents with the dataset embedded the [variant]'s way; returns document ids by key. */
 	private fun store(variant: ChunkVariant): Map<String, UUID> {
-		jdbc.sql("DELETE FROM document").update() // chunks go with their documents (ON DELETE CASCADE)
+		jdbc.sql("DELETE FROM document").update() // keeps the clients; chunks go with their documents
 		return QualityDataset.documents.associate { doc ->
 			val chunks = chunker.split(doc.content)
 			val vectors = variant.embed(doc.title, chunks)

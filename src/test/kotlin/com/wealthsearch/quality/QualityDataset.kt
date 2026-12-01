@@ -4,6 +4,7 @@ import com.wealthsearch.domain.NewClient
 import com.wealthsearch.domain.NewDocument
 import com.wealthsearch.service.ClientService
 import com.wealthsearch.service.DocumentService
+import org.springframework.jdbc.core.simple.JdbcClient
 import java.util.UUID
 
 /**
@@ -201,6 +202,15 @@ object QualityDataset {
 		Query("pizza recipe", emptySet()),
 		Query("football match results", emptySet()),
 	)
+
+	/**
+	 * Empties the test database. The quality classes share one Spring context and database, and each loads the
+	 * dataset itself (the same client emails), so each starts from scratch.
+	 */
+	fun reset(jdbc: JdbcClient) {
+		jdbc.sql("DELETE FROM document").update() // chunks go with their documents (ON DELETE CASCADE)
+		jdbc.sql("DELETE FROM client").update()
+	}
 
 	/** Stores the clients; returns their ids by key. */
 	fun loadClients(clientService: ClientService): Map<String, UUID> =
