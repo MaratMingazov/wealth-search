@@ -3,6 +3,7 @@ package com.wealthsearch.persistence
 import com.wealthsearch.domain.ClientSummary
 import com.wealthsearch.domain.Document
 import com.wealthsearch.domain.DocumentHit
+import com.wealthsearch.domain.DocumentStatus
 import com.wealthsearch.domain.EmbeddedChunk
 import com.wealthsearch.domain.NewDocument
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -14,14 +15,6 @@ import java.util.UUID
 @Repository
 class DocumentRepository(private val jdbc: JdbcClient) {
 
-	/** Whether the client already has a document with exactly this content (served by the unique index on it). */
-	fun existsWithContent(clientId: UUID, content: String): Boolean =
-		jdbc.sql("SELECT EXISTS (SELECT 1 FROM document WHERE client_id = :clientId AND md5(content) = md5(:content))")
-			.param("clientId", clientId)
-			.param("content", content)
-			.query(Boolean::class.java)
-			.single()
-
 	/**
 	 * Inserts a document. Throws [org.springframework.dao.DuplicateKeyException] if the client already has this
 	 * content, [org.springframework.dao.DataIntegrityViolationException] if the client does not exist.
@@ -31,7 +24,7 @@ class DocumentRepository(private val jdbc: JdbcClient) {
 			"""
 			INSERT INTO document (client_id, title, content)
 			VALUES (:clientId, :title, :content)
-			RETURNING id, client_id, title, content, created_at
+			RETURNING $COLUMNS
 			""".trimIndent(),
 		)
 			.param("clientId", clientId)
@@ -39,6 +32,57 @@ class DocumentRepository(private val jdbc: JdbcClient) {
 			.param("content", document.content)
 			.query { rs, _ -> rs.toDocument() }
 			.single()
+
+	/** The client's document, or null if there is none with this id for this client. */
+	fun find(clientId: UUID, documentId: UUID): Document? =
+		jdbc.sql("SELECT $COLUMNS FROM document WHERE id = :documentId AND client_id = :clientId")
+			.param("documentId", documentId)
+			.param("clientId", clientId)
+			.query { rs, _ -> rs.toDocument() }
+			.optional()
+			.orElse(null)
+
+	/**
+	 * Takes the oldest pending document and locks its row until the end of the current transaction, or returns
+	 * null if there is none. `SKIP LOCKED` passes over rows another worker holds, so concurrent workers never take
+	 * the same document; if a worker dies, its transaction rolls back and the document is pending again.
+	 */
+	fun lockNextPending(): Document? =
+		jdbc.sql(
+			"""
+			SELECT $COLUMNS FROM document
+			WHERE status = 'pending'
+			ORDER BY created_at, id
+			LIMIT 1
+			FOR UPDATE SKIP LOCKED
+			""".trimIndent(),
+		)
+			.query { rs, _ -> rs.toDocument() }
+			.optional()
+			.orElse(null)
+
+	fun markIndexed(documentId: UUID) {
+		jdbc.sql("UPDATE document SET status = 'indexed', last_error = NULL WHERE id = :id")
+			.param("id", documentId)
+			.update()
+	}
+
+	/** Counts a failed attempt; the document stays pending until [maxAttempts], then it is failed. */
+	fun recordFailure(documentId: UUID, error: String, maxAttempts: Int) {
+		jdbc.sql(
+			"""
+			UPDATE document
+			SET attempts = attempts + 1,
+			    last_error = :error,
+			    status = CASE WHEN attempts + 1 >= :maxAttempts THEN 'failed' ELSE 'pending' END
+			WHERE id = :id
+			""".trimIndent(),
+		)
+			.param("id", documentId)
+			.param("error", error)
+			.param("maxAttempts", maxAttempts)
+			.update()
+	}
 
 	/** Inserts the chunks of a document, numbered in list order from 0. */
 	fun insertChunks(documentId: UUID, chunks: List<EmbeddedChunk>) {
@@ -61,6 +105,8 @@ class DocumentRepository(private val jdbc: JdbcClient) {
 	 * Documents closest in meaning to [embedding], best first, at most [limit]. A document's score is the cosine
 	 * similarity of its closest chunk; documents scoring below [minScore] are left out.
 	 *
+	 * Only indexed documents have chunks, so pending and failed ones are never found.
+	 *
 	 * Compares the query with every chunk (no index): exact, and fast at this scale. With an HNSW index the query
 	 * would first take the K nearest chunks, since that is the only question the index answers.
 	 */
@@ -74,7 +120,7 @@ class DocumentRepository(private val jdbc: JdbcClient) {
 			    FROM document_chunk
 			    ORDER BY document_id, embedding <=> CAST(:embedding AS vector), chunk_index
 			)
-			SELECT d.id, d.client_id, d.title, d.content, d.created_at,
+			SELECT d.id, d.client_id, d.title, d.content, d.created_at, d.status,
 			       c.first_name, c.last_name, b.score, b.content AS snippet
 			FROM best b
 			JOIN document d ON d.id = b.document_id
@@ -107,9 +153,12 @@ class DocumentRepository(private val jdbc: JdbcClient) {
 		title = getString("title"),
 		content = getString("content"),
 		createdAt = getObject("created_at", OffsetDateTime::class.java),
+		status = DocumentStatus.valueOf(getString("status").uppercase()),
 	)
 
 	companion object {
+		private const val COLUMNS = "id, client_id, title, content, created_at, status"
+
 		/** pgvector's text form, `[0.1,0.2,…]`; the JDBC driver has no vector type, so it is bound as text and cast. */
 		fun toVectorLiteral(embedding: FloatArray): String = embedding.joinToString(",", "[", "]")
 	}

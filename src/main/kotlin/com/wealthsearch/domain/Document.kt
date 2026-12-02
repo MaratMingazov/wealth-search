@@ -9,12 +9,19 @@ data class NewDocument(
 	val content: String,
 )
 
+/**
+ * Where a document is in background indexing. Only [INDEXED] documents have chunks, so only they are found by
+ * search; [FAILED] ones are not retried.
+ */
+enum class DocumentStatus { PENDING, INDEXED, FAILED }
+
 data class Document(
 	val id: UUID,
 	val clientId: UUID,
 	val title: String,
 	val content: String,
 	val createdAt: OffsetDateTime,
+	val status: DocumentStatus,
 )
 
 /** Who a found document belongs to: enough to show it, without the client's full record. */

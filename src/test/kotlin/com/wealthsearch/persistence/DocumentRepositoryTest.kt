@@ -3,6 +3,7 @@ package com.wealthsearch.persistence
 import com.wealthsearch.TestVectors.vector
 import com.wealthsearch.TestcontainersConfiguration
 import com.wealthsearch.domain.ClientSummary
+import com.wealthsearch.domain.DocumentStatus
 import com.wealthsearch.domain.EmbeddedChunk
 import com.wealthsearch.domain.NewClient
 import com.wealthsearch.domain.NewDocument
@@ -18,6 +19,7 @@ import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -43,13 +45,14 @@ class DocumentRepositoryTest {
 	}
 
 	@Test
-	fun `insert returns the stored document with a generated id and creation time`() {
+	fun `insert returns the stored document, pending, with a generated id and creation time`() {
 		val stored = documents.insert(clientId, bill)
 
 		assertEquals(clientId, stored.clientId)
 		assertEquals(bill.title, stored.title)
 		assertEquals(bill.content, stored.content)
 		assertNotNull(stored.createdAt)
+		assertEquals(DocumentStatus.PENDING, stored.status)
 	}
 
 	@Test
@@ -147,13 +150,55 @@ class DocumentRepositoryTest {
 	}
 
 	@Test
-	fun `finds whether the client already has exactly this content`() {
-		documents.insert(clientId, bill)
-		val other = clients.insert(NewClient("Jane", "Doe", "jane@example.com", null, emptyList())).id
+	fun `finds a document only together with its client`() {
+		val stored = documents.insert(clientId, bill)
 
-		assertEquals(true, documents.existsWithContent(clientId, bill.content))
-		assertEquals(false, documents.existsWithContent(clientId, bill.content + " "))
-		assertEquals(false, documents.existsWithContent(other, bill.content))
+		assertEquals(stored, documents.find(clientId, stored.id))
+		assertNull(documents.find(UUID.randomUUID(), stored.id))
+	}
+
+	private fun setCreatedAt(documentId: UUID, at: String) =
+		jdbc.sql("UPDATE document SET created_at = CAST(:at AS timestamptz) WHERE id = :id")
+			.param("at", at).param("id", documentId).update()
+
+	@Test
+	fun `the queue gives the oldest pending document`() {
+		// One test transaction gives every row the same now(), so the order is set explicitly.
+		val newer = documents.insert(clientId, NewDocument("Payslip", "Net pay £3,412.75"))
+		val older = documents.insert(clientId, bill)
+		val indexed = documents.insert(clientId, NewDocument("Passport", "Number 533918274"))
+		setCreatedAt(newer.id, "2026-12-02T10:00:00Z")
+		setCreatedAt(older.id, "2026-12-02T09:00:00Z")
+		setCreatedAt(indexed.id, "2026-12-02T08:00:00Z")
+		documents.markIndexed(indexed.id)
+
+		assertEquals(older.id, documents.lockNextPending()?.id)
+	}
+
+	@Test
+	fun `marking indexed takes a document off the queue`() {
+		val stored = documents.insert(clientId, bill)
+
+		documents.markIndexed(stored.id)
+
+		assertEquals(DocumentStatus.INDEXED, documents.find(clientId, stored.id)?.status)
+		assertNull(documents.lockNextPending())
+	}
+
+	@Test
+	fun `a failure keeps a document pending until the attempt limit, then fails it`() {
+		val stored = documents.insert(clientId, bill)
+
+		documents.recordFailure(stored.id, "boom", maxAttempts = 2)
+		assertEquals(DocumentStatus.PENDING, documents.find(clientId, stored.id)?.status)
+
+		documents.recordFailure(stored.id, "boom again", maxAttempts = 2)
+		assertEquals(DocumentStatus.FAILED, documents.find(clientId, stored.id)?.status)
+		assertNull(documents.lockNextPending())
+		val (attempts, lastError) = jdbc.sql("SELECT attempts, last_error FROM document WHERE id = :id").param("id", stored.id)
+			.query { rs, _ -> rs.getInt("attempts") to rs.getString("last_error") }.single()
+		assertEquals(2, attempts)
+		assertEquals("boom again", lastError)
 	}
 
 	@Test

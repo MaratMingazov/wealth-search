@@ -83,21 +83,37 @@ class OpenApiSpecTest {
 
 	@Test
 	fun `POST documents responses match the contract`() {
-		assertEquals(setOf("201", "400", "404", "409", "503"), keys("$createDocument/responses"))
+		assertEquals(setOf("201", "400", "404", "409"), keys("$createDocument/responses"))
 		assertEquals(
 			"#/components/schemas/DocumentResponse",
 			ref("$createDocument/responses/201/content/application~1json/schema"),
 		)
+		// The contract's fields, plus the indexing status (response models may be extended).
 		assertEquals(
-			setOf("id", "client_id", "title", "content", "created_at"),
+			setOf("id", "client_id", "title", "content", "created_at", "status"),
 			keys("/components/schemas/DocumentResponse/properties"),
 		)
-		for (code in listOf("400", "404", "409", "503")) {
+		assertEquals(
+			setOf("pending", "indexed", "failed"),
+			strings("/components/schemas/DocumentResponse/properties/status/enum"),
+		)
+		for (code in listOf("400", "404", "409")) {
 			assertEquals(
 				"#/components/schemas/Problem",
 				ref("$createDocument/responses/$code/content/application~1problem+json/schema"),
 			)
 		}
+	}
+
+	private val getDocument = "/paths/~1clients~1{id}~1documents~1{documentId}/get"
+
+	@Test
+	fun `GET a document shows its status`() {
+		assertEquals(setOf("200", "400", "404"), keys("$getDocument/responses"))
+		assertEquals(
+			"#/components/schemas/DocumentResponse",
+			ref("$getDocument/responses/200/content/application~1json/schema"),
+		)
 	}
 
 	private val search = "/paths/~1search/get"

@@ -3,6 +3,7 @@ package com.wealthsearch.api
 import com.wealthsearch.embedding.EmbeddingUnavailableException
 import com.wealthsearch.service.ClientNotFoundException
 import com.wealthsearch.service.DocumentAlreadyExistsException
+import com.wealthsearch.service.DocumentNotFoundException
 import com.wealthsearch.service.EmailAlreadyExistsException
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
@@ -61,6 +62,10 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
 	fun handleDocumentExists(e: DocumentAlreadyExistsException): ProblemDetail =
 		ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.message ?: "Document already exists")
 
+	@ExceptionHandler(DocumentNotFoundException::class)
+	fun handleDocumentNotFound(e: DocumentNotFoundException): ProblemDetail =
+		ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.message ?: "Document not found")
+
 	@ExceptionHandler(ClientNotFoundException::class)
 	fun handleClientNotFound(e: ClientNotFoundException): ProblemDetail =
 		ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.message ?: "Client not found")
@@ -70,7 +75,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
 		log.warn("Embedding model unavailable on {} {}: {}", request.method, request.requestURI, e.cause?.toString())
 		return ProblemDetail.forStatusAndDetail(
 			HttpStatus.SERVICE_UNAVAILABLE,
-			"Document indexing and search are temporarily unavailable, try again later",
+			"Document search is temporarily unavailable, try again later",
 		)
 	}
 

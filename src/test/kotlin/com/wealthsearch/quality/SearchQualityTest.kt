@@ -3,6 +3,7 @@ package com.wealthsearch.quality
 import com.wealthsearch.TestcontainersConfiguration
 import com.wealthsearch.domain.DocumentHit
 import com.wealthsearch.service.ClientService
+import com.wealthsearch.service.DocumentIndexer
 import com.wealthsearch.service.DocumentService
 import com.wealthsearch.service.SearchService
 import org.hamcrest.Matchers.containsString
@@ -42,6 +43,7 @@ class SearchQualityTest {
 
 	@Autowired lateinit var clients: ClientService
 	@Autowired lateinit var documents: DocumentService
+	@Autowired lateinit var indexer: DocumentIndexer
 	@Autowired lateinit var jdbc: JdbcClient
 	@Autowired lateinit var mockMvc: MockMvc
 
@@ -50,7 +52,7 @@ class SearchQualityTest {
 	@BeforeAll
 	fun load() {
 		QualityDataset.reset(jdbc)
-		ids = QualityDataset.load(clients, documents)
+		ids = QualityDataset.load(clients, documents, indexer)
 	}
 
 	fun onTopic() = QualityDataset.queries.filter { it.relevant.isNotEmpty() }.map { it.text }

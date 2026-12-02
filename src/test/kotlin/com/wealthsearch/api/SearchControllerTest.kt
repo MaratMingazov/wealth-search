@@ -6,6 +6,7 @@ import com.wealthsearch.domain.ClientMatch
 import com.wealthsearch.domain.ClientSummary
 import com.wealthsearch.domain.Document
 import com.wealthsearch.domain.DocumentHit
+import com.wealthsearch.domain.DocumentStatus
 import com.wealthsearch.embedding.EmbeddingUnavailableException
 import com.wealthsearch.service.SearchService
 import org.springframework.web.client.ResourceAccessException
@@ -75,6 +76,7 @@ class SearchControllerTest {
 			title = "Electricity bill",
 			content = "Account holder: John Doe. Supply address: 12 High Street.",
 			createdAt = OffsetDateTime.of(2026, 12, 1, 10, 15, 30, 0, ZoneOffset.UTC),
+			status = DocumentStatus.INDEXED,
 		)
 		whenever(search.search("address proof")).thenReturn(
 			listOf(DocumentHit(document, ClientSummary(john.id, "John", "Doe"), 0.71, "Supply address: 12 High Street.")),
@@ -107,7 +109,7 @@ class SearchControllerTest {
 		mockMvc.get("/search") { param("q", "address proof") }.andExpect {
 			status { isServiceUnavailable() }
 			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
-			jsonPath("$.detail") { value("Document indexing and search are temporarily unavailable, try again later") }
+			jsonPath("$.detail") { value("Document search is temporarily unavailable, try again later") }
 		}
 	}
 

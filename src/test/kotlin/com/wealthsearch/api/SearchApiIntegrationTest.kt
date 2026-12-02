@@ -2,6 +2,7 @@ package com.wealthsearch.api
 
 import com.wealthsearch.FakeEmbeddingConfiguration
 import com.wealthsearch.TestcontainersConfiguration
+import com.wealthsearch.service.DocumentIndexer
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -28,6 +29,9 @@ class SearchApiIntegrationTest {
 
 	@Autowired
 	lateinit var mapper: JsonMapper
+
+	@Autowired
+	lateinit var indexer: DocumentIndexer
 
 	/** A word nothing else in the shared database contains, so other tests' data does not interfere. */
 	private fun uniqueWord() = "w" + UUID.randomUUID().toString().take(8)
@@ -63,6 +67,7 @@ class SearchApiIntegrationTest {
 			contentType = MediaType.APPLICATION_JSON
 			content = """{"title": "$word", "content": "$word"}"""
 		}.andExpect { status { isCreated() } }
+		indexer.indexPending()
 
 		mockMvc.get("/search") { param("q", word) }.andExpect {
 			status { isOk() }

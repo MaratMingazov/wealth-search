@@ -1,8 +1,10 @@
 package com.wealthsearch.quality
 
+import com.wealthsearch.domain.DocumentStatus
 import com.wealthsearch.domain.NewClient
 import com.wealthsearch.domain.NewDocument
 import com.wealthsearch.service.ClientService
+import com.wealthsearch.service.DocumentIndexer
 import com.wealthsearch.service.DocumentService
 import org.springframework.jdbc.core.simple.JdbcClient
 import tools.jackson.databind.JsonNode
@@ -73,11 +75,20 @@ object QualityDataset {
 	fun loadClients(clientService: ClientService): Map<String, UUID> =
 		clients.mapValues { (_, client) -> clientService.create(client).id }
 
-	/** Stores the clients and documents through the services, as the API does; returns document ids by [Doc.key]. */
-	fun load(clientService: ClientService, documentService: DocumentService): Map<String, UUID> {
+	/**
+	 * Stores the clients and documents through the services, as the API does, and indexes the documents;
+	 * returns document ids by [Doc.key]. Fails if a document did not become searchable.
+	 */
+	fun load(clientService: ClientService, documentService: DocumentService, indexer: DocumentIndexer): Map<String, UUID> {
 		val clientIds = loadClients(clientService)
-		return documents.associate { doc ->
+		val ids = documents.associate { doc ->
 			doc.key to documentService.create(clientIds.getValue(doc.client), NewDocument(doc.title, doc.content)).id
 		}
+		indexer.indexPending()
+		documents.forEach { doc ->
+			val status = documentService.find(clientIds.getValue(doc.client), ids.getValue(doc.key)).status
+			check(status == DocumentStatus.INDEXED) { "${doc.key} is $status after indexing; is Ollama running?" }
+		}
+		return ids
 	}
 }

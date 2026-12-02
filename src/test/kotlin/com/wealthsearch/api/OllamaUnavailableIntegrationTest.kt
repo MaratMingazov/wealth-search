@@ -1,6 +1,7 @@
 package com.wealthsearch.api
 
 import com.wealthsearch.TestcontainersConfiguration
+import com.wealthsearch.service.DocumentIndexer
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -24,7 +25,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * The real Ollama client against a model server that hangs: it accepts connections and never answers.
- * Checks the whole chain: the configured read timeout reaches Spring AI's client, and the timeout becomes `503`.
+ * Checks the whole chain: the configured read timeout reaches Spring AI's client; an upload is still accepted and
+ * waits as pending, search gives `503`.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -34,6 +36,7 @@ class OllamaUnavailableIntegrationTest {
 	@Autowired lateinit var mockMvc: MockMvc
 	@Autowired lateinit var mapper: JsonMapper
 	@Autowired lateinit var jdbc: JdbcClient
+	@Autowired lateinit var indexer: DocumentIndexer
 
 	companion object {
 		// The OS completes the TCP handshake for a listening socket even if nobody calls accept(): requests hang.
@@ -60,30 +63,37 @@ class OllamaUnavailableIntegrationTest {
 	}
 
 	@Test
-	fun `a document is not stored and the client gets 503 within the timeout`() {
+	fun `an upload is accepted and stays pending, indexing gives up within the timeout`() {
 		val clientId = createClient()
+		val body = mockMvc.post("/clients/$clientId/documents") {
+			contentType = MediaType.APPLICATION_JSON
+			content = """{"title": "Electricity bill", "content": "Account holder: John Doe."}"""
+		}.andExpect {
+			status { isCreated() }
+			jsonPath("$.status") { value("pending") }
+		}.andReturn().response.contentAsString
+		val documentId = mapper.readTree(body).get("id").asString()
 
+		val elapsed = measureTime { indexer.indexPending() }
+
+		assertTrue(elapsed < 10.seconds, "took $elapsed")
+		val (status, attempts) = jdbc.sql("SELECT status, attempts FROM document WHERE id = CAST(:id AS uuid)")
+			.param("id", documentId)
+			.query { rs, _ -> rs.getString("status") to rs.getInt("attempts") }
+			.single()
+		assertEquals("pending", status) // an outage: retried later, not counted as a failed attempt
+		assertEquals(0, attempts)
+	}
+
+	@Test
+	fun `search gives 503 within the timeout instead of clients only`() {
 		val elapsed = measureTime {
-			mockMvc.post("/clients/$clientId/documents") {
-				contentType = MediaType.APPLICATION_JSON
-				content = """{"title": "Electricity bill", "content": "Account holder: John Doe."}"""
-			}.andExpect {
+			mockMvc.get("/search") { param("q", "address proof") }.andExpect {
 				status { isServiceUnavailable() }
 				content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
 			}
 		}
 
 		assertTrue(elapsed < 10.seconds, "took $elapsed")
-		val stored = jdbc.sql("SELECT count(*) FROM document WHERE client_id = CAST(:id AS uuid)")
-			.param("id", clientId).query(Int::class.java).single()
-		assertEquals(0, stored)
-	}
-
-	@Test
-	fun `search gives 503 instead of clients only`() {
-		mockMvc.get("/search") { param("q", "address proof") }.andExpect {
-			status { isServiceUnavailable() }
-			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
-		}
 	}
 }

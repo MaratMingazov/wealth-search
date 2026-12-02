@@ -6,6 +6,7 @@ import com.wealthsearch.domain.ClientMatch
 import com.wealthsearch.domain.ClientSummary
 import com.wealthsearch.domain.Document
 import com.wealthsearch.domain.DocumentHit
+import com.wealthsearch.domain.DocumentStatus
 import com.wealthsearch.service.SearchService.Companion.CLIENT_LIMIT
 import com.wealthsearch.service.SearchService.Companion.DOCUMENT_LIMIT
 import org.junit.jupiter.api.Test
@@ -23,7 +24,7 @@ class SearchServiceTest {
 	private fun documentHit(title: String, score: Double): DocumentHit {
 		val clientId = UUID.randomUUID()
 		return DocumentHit(
-			Document(UUID.randomUUID(), clientId, title, "Text", OffsetDateTime.now()),
+			Document(UUID.randomUUID(), clientId, title, "Text", OffsetDateTime.now(), DocumentStatus.INDEXED),
 			ClientSummary(clientId, "John", "Doe"),
 			score,
 			"Text",

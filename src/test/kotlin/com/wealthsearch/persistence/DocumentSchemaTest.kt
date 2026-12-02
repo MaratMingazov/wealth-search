@@ -123,6 +123,16 @@ class DocumentSchemaTest {
 	}
 
 	@Test
+	fun `a document starts pending, and only known statuses are accepted`() {
+		val documentId = insertDocument()
+
+		assertEquals("pending", jdbc.sql("SELECT status FROM document WHERE id = :id").param("id", documentId).query(String::class.java).single())
+		assertFailsWith<DataIntegrityViolationException> {
+			jdbc.sql("UPDATE document SET status = 'done' WHERE id = :id").param("id", documentId).update()
+		}
+	}
+
+	@Test
 	fun `chunk index is unique within a document`() {
 		val documentId = insertDocument()
 		insertChunk(documentId, 0)

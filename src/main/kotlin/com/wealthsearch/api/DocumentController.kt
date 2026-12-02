@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -27,11 +28,11 @@ class DocumentController(private val documents: DocumentService) {
 	@Operation(
 		summary = "Add a document to a client",
 		description = """Title and content are trimmed at the ends before validation and storage. The document is
-searchable as soon as `201` is returned: its content is embedded before the response, so a long document
-takes seconds.""",
+stored as `pending` and indexed in the background, usually within seconds; it is found by search once its
+`status` is `indexed` (see `GET /clients/{id}/documents/{documentId}`).""",
 		operationId = "createDocument",
 	)
-	@ApiResponse(responseCode = "201", description = "Document stored and searchable")
+	@ApiResponse(responseCode = "201", description = "Document stored; indexing has been queued")
 	@ApiResponse(
 		responseCode = "400",
 		description = "Invalid request or client id; `errors` lists every invalid field",
@@ -47,11 +48,26 @@ takes seconds.""",
 		description = "The client already has a document with the same content (whatever its title)",
 		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
 	)
-	@ApiResponse(
-		responseCode = "503",
-		description = "The embedding model is unavailable; nothing is stored, the request can be retried",
-		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
-	)
 	fun create(@PathVariable id: UUID, @Valid @RequestBody request: CreateDocumentRequest): DocumentResponse =
 		DocumentResponse.from(documents.create(id, request.toNewDocument()))
+
+	@GetMapping("/{documentId}", produces = [MediaType.APPLICATION_JSON_VALUE])
+	@Operation(
+		summary = "Get a client's document",
+		description = "Mainly to follow indexing: `status` tells whether the document is found by search yet.",
+		operationId = "getDocument",
+	)
+	@ApiResponse(responseCode = "200", description = "The document")
+	@ApiResponse(
+		responseCode = "400",
+		description = "An id is not a UUID",
+		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
+	)
+	@ApiResponse(
+		responseCode = "404",
+		description = "No such document for this client",
+		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
+	)
+	fun get(@PathVariable id: UUID, @PathVariable documentId: UUID): DocumentResponse =
+		DocumentResponse.from(documents.find(id, documentId))
 }

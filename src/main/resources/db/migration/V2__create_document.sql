@@ -7,7 +7,13 @@ CREATE TABLE document
     client_id  uuid        NOT NULL REFERENCES client (id),
     title      text        NOT NULL,
     content    text        NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now()
+    created_at timestamptz NOT NULL DEFAULT now(),
+    -- Indexing runs in the background (DocumentIndexer): a document is stored as 'pending' and becomes searchable
+    -- once its chunks are embedded ('indexed'). The table is also the work queue: no broker, no dual write.
+    status     text        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'indexed', 'failed')),
+    -- Failed attempts that were not an outage of the model; at the limit the document becomes 'failed'.
+    attempts   int         NOT NULL DEFAULT 0,
+    last_error text -- internal: for logs and operators, never returned by the API
 );
 
 -- Postgres does not index foreign keys by itself; this one serves "documents of a client" lookups.

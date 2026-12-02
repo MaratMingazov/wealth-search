@@ -2,6 +2,7 @@ package com.wealthsearch.api
 
 import com.wealthsearch.domain.Document
 import com.wealthsearch.domain.NewDocument
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import java.time.OffsetDateTime
@@ -21,7 +22,7 @@ class CreateDocumentRequest(
 	@field:Size(max = 200)
 	val title: String? = title?.trim()
 
-	// The limit bounds the synchronous upload: about 10 chunks, ~15 s of embedding on CPU.
+	// The limit bounds indexing: about 10 chunks, ~15 s of embedding on CPU, during which the worker holds a row lock.
 	@field:NotBlank
 	@field:Size(max = 10_000)
 	val content: String? = content?.trim()
@@ -36,6 +37,12 @@ data class DocumentResponse(
 	val title: String,
 	val content: String,
 	val createdAt: OffsetDateTime,
+	@field:Schema(
+		description = """`pending`: stored, being indexed in the background; `indexed`: found by search;
+`failed`: could not be indexed and will not be retried.""",
+		allowableValues = ["pending", "indexed", "failed"],
+	)
+	val status: String,
 ) {
 	companion object {
 		fun from(document: Document) = DocumentResponse(
@@ -44,6 +51,7 @@ data class DocumentResponse(
 			title = document.title,
 			content = document.content,
 			createdAt = document.createdAt,
+			status = document.status.name.lowercase(),
 		)
 	}
 }

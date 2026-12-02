@@ -36,6 +36,13 @@ wealth-search:
     document-prefix: ""
     # mxbai-embed-large's model card asks for this instruction before queries; whether it helps is measured (E2).
     query-prefix: "Represent this sentence for searching relevant passages: "
+  indexing:
+    # Background indexing of uploaded documents (DocumentIndexer); tests switch it off and call the indexer.
+    enabled: true
+    # How often the worker looks for pending documents when the queue is empty.
+    poll-interval: 1s
+    # Failures other than an unavailable model before a document is marked failed.
+    max-attempts: 3
   search:
     # Documents whose closest chunk is less similar to the query than this are not relevant.
     # Depends on the model. Measured on mxbai-embed-large (ThresholdMeasurement): off-topic queries score at most

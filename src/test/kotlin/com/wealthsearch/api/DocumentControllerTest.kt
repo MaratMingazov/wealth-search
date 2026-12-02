@@ -1,11 +1,11 @@
 package com.wealthsearch.api
 
 import com.wealthsearch.domain.Document
+import com.wealthsearch.domain.DocumentStatus
 import com.wealthsearch.domain.NewDocument
-import com.wealthsearch.embedding.EmbeddingUnavailableException
-import org.springframework.web.client.ResourceAccessException
 import com.wealthsearch.service.ClientNotFoundException
 import com.wealthsearch.service.DocumentAlreadyExistsException
+import com.wealthsearch.service.DocumentNotFoundException
 import com.wealthsearch.service.DocumentService
 import org.hamcrest.Matchers.contains
 import org.junit.jupiter.api.Test
@@ -18,6 +18,7 @@ import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -42,7 +43,7 @@ class DocumentControllerTest {
 		val received = mutableListOf<NewDocument>()
 		whenever(documents.create(eq(clientId), any())).thenAnswer {
 			val d = it.getArgument<NewDocument>(1).also(received::add)
-			Document(documentId, clientId, d.title, d.content, createdAt)
+			Document(documentId, clientId, d.title, d.content, createdAt, DocumentStatus.PENDING)
 		}
 		return received
 	}
@@ -71,6 +72,7 @@ class DocumentControllerTest {
 			jsonPath("$.title") { value("Electricity bill") }
 			jsonPath("$.content") { value("Account holder: John Doe.") }
 			jsonPath("$.created_at") { value("2026-12-01T10:15:30Z") }
+			jsonPath("$.status") { value("pending") }
 		}
 	}
 
@@ -121,18 +123,6 @@ class DocumentControllerTest {
 	}
 
 	@Test
-	fun `returns 503 when the embedding model is unavailable`() {
-		whenever(documents.create(eq(clientId), any()))
-			.thenThrow(EmbeddingUnavailableException(ResourceAccessException("Connection refused to ollama:11434")))
-
-		postDocument("""{"title": "Bill", "content": "Text"}""").andExpect {
-			status { isServiceUnavailable() }
-			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
-			jsonPath("$.detail") { value("Document indexing and search are temporarily unavailable, try again later") }
-		}
-	}
-
-	@Test
 	fun `returns 409 when the client already has this content`() {
 		whenever(documents.create(eq(clientId), any())).thenThrow(DocumentAlreadyExistsException(clientId))
 
@@ -152,6 +142,38 @@ class DocumentControllerTest {
 			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
 			jsonPath("$.status") { value(404) }
 			jsonPath("$.detail") { value("Client $clientId not found") }
+		}
+	}
+
+	@Test
+	fun `returns a client's document with its status`() {
+		whenever(documents.find(clientId, documentId))
+			.thenReturn(Document(documentId, clientId, "Electricity bill", "Account holder: John Doe.", createdAt, DocumentStatus.INDEXED))
+
+		mockMvc.get("/clients/$clientId/documents/$documentId").andExpect {
+			status { isOk() }
+			jsonPath("$.id") { value(documentId.toString()) }
+			jsonPath("$.client_id") { value(clientId.toString()) }
+			jsonPath("$.status") { value("indexed") }
+		}
+	}
+
+	@Test
+	fun `returns 404 when the client has no such document`() {
+		whenever(documents.find(clientId, documentId)).thenThrow(DocumentNotFoundException(clientId, documentId))
+
+		mockMvc.get("/clients/$clientId/documents/$documentId").andExpect {
+			status { isNotFound() }
+			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+			jsonPath("$.detail") { value("Document $documentId of client $clientId not found") }
+		}
+	}
+
+	@Test
+	fun `rejects a document id that is not a UUID`() {
+		mockMvc.get("/clients/$clientId/documents/not-a-uuid").andExpect {
+			status { isBadRequest() }
+			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
 		}
 	}
 }

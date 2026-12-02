@@ -2,6 +2,7 @@ package com.wealthsearch.api
 
 import com.wealthsearch.FakeEmbeddingConfiguration
 import com.wealthsearch.TestcontainersConfiguration
+import com.wealthsearch.service.DocumentIndexer
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -10,12 +11,13 @@ import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
 import kotlin.test.assertEquals
 
-/** The whole chain against a real Postgres, with the fake model: HTTP → service → document and chunks in SQL. */
+/** The whole chain against a real Postgres, with the fake model: HTTP → service → SQL, then indexing. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration::class, FakeEmbeddingConfiguration::class)
@@ -24,6 +26,7 @@ class DocumentApiIntegrationTest {
 	@Autowired lateinit var mockMvc: MockMvc
 	@Autowired lateinit var mapper: JsonMapper
 	@Autowired lateinit var jdbc: JdbcClient
+	@Autowired lateinit var indexer: DocumentIndexer
 
 	private fun createClient(): UUID {
 		val body = mockMvc.post("/clients") {
@@ -42,7 +45,7 @@ class DocumentApiIntegrationTest {
 	private fun count(sql: String, id: UUID) = jdbc.sql(sql).param("id", id).query(Int::class.java).single()
 
 	@Test
-	fun `stores the document with its chunks`() {
+	fun `a document is stored as pending, then indexed with its chunks`() {
 		val clientId = createClient()
 
 		val body = postDocument(clientId).andExpect {
@@ -50,10 +53,30 @@ class DocumentApiIntegrationTest {
 			jsonPath("$.client_id") { value(clientId.toString()) }
 			jsonPath("$.title") { value("Electricity bill") }
 			jsonPath("$.created_at") { exists() }
+			jsonPath("$.status") { value("pending") }
 		}.andReturn().response.contentAsString
-
 		val documentId = UUID.fromString(mapper.readTree(body).get("id").asString())
+		assertEquals(0, count("SELECT count(*) FROM document_chunk WHERE document_id = :id", documentId))
+
+		indexer.indexPending()
+
+		mockMvc.get("/clients/$clientId/documents/$documentId").andExpect {
+			status { isOk() }
+			jsonPath("$.id") { value(documentId.toString()) }
+			jsonPath("$.status") { value("indexed") }
+		}
 		assertEquals(1, count("SELECT count(*) FROM document_chunk WHERE document_id = :id", documentId))
+	}
+
+	@Test
+	fun `a document is not found for another client`() {
+		val owner = createClient()
+		val documentId = mapper.readTree(postDocument(owner).andReturn().response.contentAsString).get("id").asString()
+
+		mockMvc.get("/clients/${createClient()}/documents/$documentId").andExpect {
+			status { isNotFound() }
+			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+		}
 	}
 
 	@Test
