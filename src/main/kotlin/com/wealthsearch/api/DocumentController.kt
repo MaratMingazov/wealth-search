@@ -43,6 +43,11 @@ takes seconds.""",
 		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
 	)
 	@ApiResponse(
+		responseCode = "409",
+		description = "The client already has a document with the same content (whatever its title)",
+		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
+	)
+	@ApiResponse(
 		responseCode = "503",
 		description = "The embedding model is unavailable; nothing is stored, the request can be retried",
 		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],

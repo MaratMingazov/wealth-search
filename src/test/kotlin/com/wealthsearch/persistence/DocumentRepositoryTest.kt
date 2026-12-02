@@ -147,6 +147,16 @@ class DocumentRepositoryTest {
 	}
 
 	@Test
+	fun `finds whether the client already has exactly this content`() {
+		documents.insert(clientId, bill)
+		val other = clients.insert(NewClient("Jane", "Doe", "jane@example.com", null, emptyList())).id
+
+		assertEquals(true, documents.existsWithContent(clientId, bill.content))
+		assertEquals(false, documents.existsWithContent(clientId, bill.content + " "))
+		assertEquals(false, documents.existsWithContent(other, bill.content))
+	}
+
+	@Test
 	fun `vector literal is pgvector's text form`() {
 		assertEquals("[0.5,-1.0,0.0]", DocumentRepository.toVectorLiteral(floatArrayOf(0.5f, -1f, 0f)))
 	}

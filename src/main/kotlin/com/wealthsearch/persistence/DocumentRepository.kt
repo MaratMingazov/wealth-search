@@ -14,7 +14,18 @@ import java.util.UUID
 @Repository
 class DocumentRepository(private val jdbc: JdbcClient) {
 
-	/** Inserts a document; throws [org.springframework.dao.DataIntegrityViolationException] if the client does not exist. */
+	/** Whether the client already has a document with exactly this content (served by the unique index on it). */
+	fun existsWithContent(clientId: UUID, content: String): Boolean =
+		jdbc.sql("SELECT EXISTS (SELECT 1 FROM document WHERE client_id = :clientId AND md5(content) = md5(:content))")
+			.param("clientId", clientId)
+			.param("content", content)
+			.query(Boolean::class.java)
+			.single()
+
+	/**
+	 * Inserts a document. Throws [org.springframework.dao.DuplicateKeyException] if the client already has this
+	 * content, [org.springframework.dao.DataIntegrityViolationException] if the client does not exist.
+	 */
 	fun insert(clientId: UUID, document: NewDocument): Document =
 		jdbc.sql(
 			"""

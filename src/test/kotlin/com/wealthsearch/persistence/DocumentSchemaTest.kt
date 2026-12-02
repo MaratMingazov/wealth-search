@@ -33,9 +33,15 @@ class DocumentSchemaTest {
 			.single()
 	}
 
-	private fun insertDocument(clientId: UUID = this.clientId): UUID =
-		jdbc.sql("INSERT INTO document (client_id, title, content) VALUES (:clientId, 'Electricity bill', 'Account holder: John Doe') RETURNING id")
+	private fun insertDocument(
+		clientId: UUID = this.clientId,
+		title: String = "Electricity bill",
+		content: String = "Account holder: John Doe",
+	): UUID =
+		jdbc.sql("INSERT INTO document (client_id, title, content) VALUES (:clientId, :title, :content) RETURNING id")
 			.param("clientId", clientId)
+			.param("title", title)
+			.param("content", content)
 			.query(UUID::class.java)
 			.single()
 
@@ -89,6 +95,31 @@ class DocumentSchemaTest {
 		val documentId = insertDocument()
 
 		assertFailsWith<DataIntegrityViolationException> { insertChunk(documentId, 0, dimensions = 768) }
+	}
+
+	@Test
+	fun `a client cannot have the same content twice, even under another title`() {
+		insertDocument(title = "Electricity bill")
+
+		assertFailsWith<DuplicateKeyException> { insertDocument(title = "Utility bill") }
+	}
+
+	@Test
+	fun `the same content is allowed for another client, and other content for the same client`() {
+		val other = jdbc.sql("INSERT INTO client (first_name, last_name, email) VALUES ('Jane', 'Doe', 'jane@example.com') RETURNING id")
+			.query(UUID::class.java)
+			.single()
+		insertDocument()
+
+		insertDocument(clientId = other)
+		insertDocument(content = "Account holder: John Doe. Total due £118.55")
+	}
+
+	@Test
+	fun `long content fits the unique index`() {
+		// Random, so Postgres cannot compress it into the index. Indexed as is, it fails: "index row requires 11112
+		// bytes, maximum size is 8191" (checked on pgvector/pgvector:0.8.7-pg17).
+		insertDocument(content = (1..300).joinToString(" ") { UUID.randomUUID().toString() })
 	}
 
 	@Test

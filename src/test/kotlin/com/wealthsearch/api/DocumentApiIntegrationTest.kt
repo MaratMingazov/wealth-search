@@ -57,6 +57,19 @@ class DocumentApiIntegrationTest {
 	}
 
 	@Test
+	fun `uploading the same content again gives 409`() {
+		val clientId = createClient()
+		postDocument(clientId).andExpect { status { isCreated() } }
+
+		postDocument(clientId).andExpect {
+			status { isConflict() }
+			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+		}
+
+		assertEquals(1, count("SELECT count(*) FROM document WHERE client_id = :id", clientId))
+	}
+
+	@Test
 	fun `a missing client gives 404 and stores nothing`() {
 		val clientId = UUID.randomUUID()
 

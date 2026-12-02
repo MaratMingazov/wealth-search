@@ -5,6 +5,7 @@ import com.wealthsearch.domain.NewDocument
 import com.wealthsearch.embedding.EmbeddingUnavailableException
 import org.springframework.web.client.ResourceAccessException
 import com.wealthsearch.service.ClientNotFoundException
+import com.wealthsearch.service.DocumentAlreadyExistsException
 import com.wealthsearch.service.DocumentService
 import org.hamcrest.Matchers.contains
 import org.junit.jupiter.api.Test
@@ -128,6 +129,17 @@ class DocumentControllerTest {
 			status { isServiceUnavailable() }
 			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
 			jsonPath("$.detail") { value("Document indexing and search are temporarily unavailable, try again later") }
+		}
+	}
+
+	@Test
+	fun `returns 409 when the client already has this content`() {
+		whenever(documents.create(eq(clientId), any())).thenThrow(DocumentAlreadyExistsException(clientId))
+
+		postDocument("""{"title": "Bill", "content": "Text"}""").andExpect {
+			status { isConflict() }
+			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+			jsonPath("$.detail") { value("Client $clientId already has a document with the same content") }
 		}
 	}
 

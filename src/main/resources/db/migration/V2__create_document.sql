@@ -13,6 +13,12 @@ CREATE TABLE document
 -- Postgres does not index foreign keys by itself; this one serves "documents of a client" lookups.
 CREATE INDEX document_client_id_idx ON document (client_id);
 
+-- A client cannot have the same content twice: an upload retried after a timeout must not create a duplicate.
+-- The same text for another client (a joint account statement) or under another title is still a duplicate only
+-- within one client. Hashed: content is up to 10 000 characters, beyond a B-tree entry's limit (~2.7 kB).
+-- Queries must use the same expression, md5(content), to use this index.
+CREATE UNIQUE INDEX document_client_id_content_md5_key ON document (client_id, md5(content));
+
 -- Semantic search runs over chunks: the model reads at most 512 tokens, and one vector per long text blurs its meaning.
 -- The dimension is fixed by the embedding model (mxbai-embed-large: 1024); another model needs a new migration.
 CREATE TABLE document_chunk

@@ -3,6 +3,7 @@ package com.wealthsearch.service
 import com.wealthsearch.FakeEmbeddingConfiguration
 import com.wealthsearch.FakeEmbeddingModel
 import com.wealthsearch.TestcontainersConfiguration
+import com.wealthsearch.domain.Document
 import com.wealthsearch.domain.NewClient
 import com.wealthsearch.domain.NewDocument
 import com.wealthsearch.embedding.Embedder
@@ -22,6 +23,9 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -115,6 +119,44 @@ class DocumentServiceTest {
 		assertFailsWith<DataIntegrityViolationException> { wrongDimension.create(clientId, bill) }
 
 		assertEquals(0, documentCount())
+	}
+
+	@Test
+	fun `the same content twice is rejected before the model is called`() {
+		service.create(clientId, bill)
+		model.received.clear()
+
+		assertFailsWith<DocumentAlreadyExistsException> { service.create(clientId, bill.copy(title = "Utility bill")) }
+
+		assertEquals(emptyList(), model.received)
+		assertEquals(1, documentCount())
+	}
+
+	@Test
+	fun `two equal uploads racing past the check store one document`() {
+		// The model lets the requests through only together: both have passed the duplicate check by then,
+		// so only the unique index can stop the second insert.
+		val barrier = CyclicBarrier(2)
+		val racing = serviceWith(object : EmbeddingModel {
+			private val fake = FakeEmbeddingModel()
+			override fun call(request: EmbeddingRequest): EmbeddingResponse {
+				barrier.await(10, TimeUnit.SECONDS)
+				return fake.call(request)
+			}
+			override fun embed(document: AiDocument): FloatArray = fake.embed(document)
+		})
+
+		val pool = Executors.newFixedThreadPool(2)
+		val outcomes = try {
+			List(2) { pool.submit<Result<Document>> { runCatching { racing.create(clientId, bill) } } }.map { it.get(30, TimeUnit.SECONDS) }
+		} finally {
+			pool.shutdown()
+		}
+
+		assertEquals(1, outcomes.count { it.isSuccess })
+		assertTrue(outcomes.single { it.isFailure }.exceptionOrNull() is DocumentAlreadyExistsException)
+		assertEquals(1, documentCount())
+		assertEquals(listOf(bill.content), chunks(outcomes.single { it.isSuccess }.getOrThrow().id))
 	}
 
 	/** A word no other document in the shared database contains, so the fake model ranks this document first. */

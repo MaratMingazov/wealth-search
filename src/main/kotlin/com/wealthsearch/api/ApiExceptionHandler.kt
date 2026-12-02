@@ -2,6 +2,7 @@ package com.wealthsearch.api
 
 import com.wealthsearch.embedding.EmbeddingUnavailableException
 import com.wealthsearch.service.ClientNotFoundException
+import com.wealthsearch.service.DocumentAlreadyExistsException
 import com.wealthsearch.service.EmailAlreadyExistsException
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
@@ -55,6 +56,10 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
 	@ExceptionHandler(EmailAlreadyExistsException::class)
 	fun handleEmailExists(e: EmailAlreadyExistsException): ProblemDetail =
 		ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.message ?: "Email already exists")
+
+	@ExceptionHandler(DocumentAlreadyExistsException::class)
+	fun handleDocumentExists(e: DocumentAlreadyExistsException): ProblemDetail =
+		ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.message ?: "Document already exists")
 
 	@ExceptionHandler(ClientNotFoundException::class)
 	fun handleClientNotFound(e: ClientNotFoundException): ProblemDetail =

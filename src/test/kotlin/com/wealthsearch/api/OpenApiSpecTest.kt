@@ -83,7 +83,7 @@ class OpenApiSpecTest {
 
 	@Test
 	fun `POST documents responses match the contract`() {
-		assertEquals(setOf("201", "400", "404", "503"), keys("$createDocument/responses"))
+		assertEquals(setOf("201", "400", "404", "409", "503"), keys("$createDocument/responses"))
 		assertEquals(
 			"#/components/schemas/DocumentResponse",
 			ref("$createDocument/responses/201/content/application~1json/schema"),
@@ -92,7 +92,7 @@ class OpenApiSpecTest {
 			setOf("id", "client_id", "title", "content", "created_at"),
 			keys("/components/schemas/DocumentResponse/properties"),
 		)
-		for (code in listOf("400", "404", "503")) {
+		for (code in listOf("400", "404", "409", "503")) {
 			assertEquals(
 				"#/components/schemas/Problem",
 				ref("$createDocument/responses/$code/content/application~1problem+json/schema"),
