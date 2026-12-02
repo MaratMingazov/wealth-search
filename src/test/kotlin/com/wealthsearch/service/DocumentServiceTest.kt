@@ -11,13 +11,19 @@ import com.wealthsearch.persistence.ClientRepository
 import com.wealthsearch.persistence.DocumentRepository
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.mock
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
+import java.sql.SQLException
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -66,6 +72,19 @@ class DocumentServiceTest {
 	}
 
 	@Test
+	fun `another integrity violation is not reported as a missing client`() {
+		// Only a foreign key violation (SQLSTATE 23503) means "no such client"; e.g. a check violation is a bug.
+		val check = DataIntegrityViolationException("check", SQLException("violates check constraint", "23514"))
+		val failing = mock<DocumentRepository> { on { insert(any(), any()) } doThrow check }
+
+		val thrown = assertFailsWith<DataIntegrityViolationException> {
+			DocumentService(failing, Embedder(FakeEmbeddingModel(), "", ""), 0.0).create(clientId, bill)
+		}
+
+		assertSame(check, thrown)
+	}
+
+	@Test
 	fun `the same content twice is rejected, whatever the title`() {
 		service.create(clientId, bill)
 
@@ -111,7 +130,7 @@ class DocumentServiceTest {
 		indexer.indexPending()
 
 		fun searchWith(minScore: Double) =
-			DocumentService(clients, documents, Embedder(FakeEmbeddingModel(), "", ""), minScore).search(word, 10)
+			DocumentService(documents, Embedder(FakeEmbeddingModel(), "", ""), minScore).search(word, 10)
 
 		// The query shares one word of eight with the document: similar, but far from identical.
 		assertTrue(searchWith(0.0).any { it.document.id == stored.id })

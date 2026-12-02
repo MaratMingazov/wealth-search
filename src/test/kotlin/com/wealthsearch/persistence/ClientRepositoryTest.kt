@@ -30,14 +30,6 @@ class ClientRepositoryTest {
 	)
 
 	@Test
-	fun `exists only for a stored client`() {
-		val stored = clients.insert(john)
-
-		assertEquals(true, clients.exists(stored.id))
-		assertEquals(false, clients.exists(UUID.randomUUID()))
-	}
-
-	@Test
 	fun `insert returns the stored client with a generated id`() {
 		val stored = clients.insert(john)
 
