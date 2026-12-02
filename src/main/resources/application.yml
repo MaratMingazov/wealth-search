@@ -14,7 +14,7 @@ spring:
     clients:
       # The only HTTP client is the one to Ollama. Without timeouts a hung model server holds the request forever.
       connect-timeout: 2s
-      # The model answers once all chunks are embedded: up to ~15 s for the largest document on CPU (10 chunks).
+      # The model answers once all chunks are embedded: ~6 s for the largest document on CPU (10 chunks, ~0.55 s each).
       read-timeout: 30s
   ai:
     model:

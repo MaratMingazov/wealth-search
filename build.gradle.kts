@@ -62,16 +62,27 @@ tasks.withType<Test> {
 // Search-quality tests need the real embedding model (Ollama from docker-compose) and take minutes,
 // so they are kept out of `test` and run on their own: ./gradlew qualityTest
 tasks.test {
-	useJUnitPlatform { excludeTags("quality") }
+	useJUnitPlatform { excludeTags("quality", "comparison") }
 }
 
-tasks.register<Test>("qualityTest") {
-	description = "Search quality against the real embedding model; needs Ollama (docker compose up -d)."
+/** A test task over the test classes with [tag] only; its results depend on models outside Gradle's view. */
+fun registerModelTask(name: String, tag: String, description: String) = tasks.register<Test>(name) {
+	this.description = description
 	group = "verification"
 	testClassesDirs = sourceSets.test.get().output.classesDirs
 	classpath = sourceSets.test.get().runtimeClasspath
-	useJUnitPlatform { includeTags("quality") }
+	useJUnitPlatform { includeTags(tag) }
 	testLogging { showStandardStreams = true }
-	// The results depend on the model outside Gradle's view: never consider them up to date.
 	outputs.upToDateWhen { false }
 }
+
+registerModelTask(
+	"qualityTest", "quality",
+	"Search quality against the configured embedding model; needs Ollama (docker compose up -d).",
+)
+
+// Needs every candidate model pulled into Ollama (see ModelComparison); kept apart so qualityTest needs only one.
+registerModelTask(
+	"modelComparison", "comparison",
+	"Compares embedding models on the evaluation queries; needs the candidate models in Ollama.",
+)

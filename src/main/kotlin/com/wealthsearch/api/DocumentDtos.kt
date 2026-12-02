@@ -22,7 +22,7 @@ class CreateDocumentRequest(
 	@field:Size(max = 200)
 	val title: String? = title?.trim()
 
-	// The limit bounds indexing: about 10 chunks, ~15 s of embedding on CPU, during which the worker holds a row lock.
+	// The limit bounds indexing: about 10 chunks, ~6 s of embedding on CPU, during which the worker holds a row lock.
 	@field:NotBlank
 	@field:Size(max = 10_000)
 	val content: String? = content?.trim()

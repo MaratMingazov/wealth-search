@@ -50,6 +50,10 @@ object QualityDataset {
 		Doc(it.get("key").asString(), it.get("client").asString(), it.get("title").asString(), it.get("content").asString())
 	}
 
+	/**
+	 * What the search guarantees, asserted by [SearchQualityTest]: every query finds all its relevant documents above
+	 * the threshold, the off-topic ones find nothing.
+	 */
 	val queries = listOf(
 		Query("address proof", setOf("electricity_bill", "bank_statement", "driving_licence")),
 		Query("ID document", setOf("passport", "driving_licence")),
@@ -60,6 +64,26 @@ object QualityDataset {
 		// Off-topic: nothing in the advisor's files is about these.
 		Query("pizza recipe", emptySet()),
 		Query("football match results", emptySet()),
+	)
+
+	/**
+	 * A wider set to evaluate and compare models ([ModelComparison]), not asserted: paraphrases of the guaranteed
+	 * queries, queries for which the former distractors are the relevant documents, and more off-topic ones.
+	 * It is meant to find weak spots, not to pass.
+	 */
+	val evaluationQueries = queries + listOf(
+		Query("proof of residence", setOf("electricity_bill", "bank_statement", "driving_licence")),
+		Query("identity verification", setOf("passport", "driving_licence")),
+		Query("salary", setOf("payslip", "employment_contract")),
+		Query("HMRC filing", setOf("tax_return")), // an abbreviation: the return says "HM Revenue & Customs"
+		Query("retirement fund balance", setOf("pension_statement", "401k_statement")),
+		Query("inheritance", setOf("probate", "property_sale")), // the sale is by the executor of the estate
+		Query("utility bill", setOf("electricity_bill")), // the task's wording, almost a word match: a control
+		Query("investment risk appetite", setOf("risk_questionnaire")),
+		Query("insurance cover", setOf("home_insurance")),
+		Query("granddaughter university costs", setOf("meeting_notes")),
+		Query("weather forecast", emptySet()),
+		Query("learn to play guitar", emptySet()),
 	)
 
 	/**
