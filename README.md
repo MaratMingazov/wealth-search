@@ -1,6 +1,7 @@
 # Wealth Search
 
-A Kotlin / Spring Boot service that lets a wealth advisor search across their clients and the clients' documents.
+A Kotlin / Spring Boot service that lets a wealth advisor search across their clients and the clients' documents, and
+read a short summary of each document.
 
 How work on this project is organised, including how AI coding assistants are used: [CLAUDE.md](CLAUDE.md).
 
@@ -16,8 +17,10 @@ docker compose up -d --build
 docker compose ps        # wait until ollama is "healthy", then app is "running"
 ```
 
-The first start downloads the embedding model (`mxbai-embed-large`, ~670 MB) into a volume; the service starts once
-the model is there. The first build takes 1–2 minutes (Gradle runs inside Docker); later starts reuse both.
+The first start downloads two models into a volume: the embedding model for search (`mxbai-embed-large`, ~670 MB),
+then the chat model for summaries (`qwen2.5:1.5b`, ~1 GB). The service starts once the embedding model is there;
+summaries are written once the chat model is there too. The first build takes 1–2 minutes (Gradle runs inside Docker);
+later starts reuse the models and the build cache.
 The service listens on **http://localhost:8080**.
 
 **2. Load the demo data**
@@ -38,11 +41,22 @@ curl -s 'localhost:8080/search?q=Garcia'                # a client by name, and 
 curl -s 'localhost:8080/search?q=address%20proof'       # by meaning: the utility bill, statement, licence (and more)
 curl -s 'localhost:8080/search?q=retirement%20savings'  # the pension and 401(k) statements first
 curl -s 'localhost:8080/search?q=pizza%20recipe'        # nothing relevant: []
+
+# Within one client: Maria Garcia's documents only
+CLIENT_ID=$(curl -s 'localhost:8080/search?q=Garcia' | jq -r '.[] | select(.type=="client") | .client.id')
+curl -s "localhost:8080/clients/$CLIENT_ID/documents/search?q=address%20proof"
+```
+
+**4. Read a document's summary**
+
+```bash
+# The first document found, with its summary_status (pending → done) and summary
+curl -s "localhost:8080/clients/$CLIENT_ID/documents/search?q=payslip" | jq '.[0].document | {title, summary_status, summary}'
 ```
 
 API documentation (Swagger UI): http://localhost:8080/swagger-ui.html, OpenAPI: http://localhost:8080/v3/api-docs
 
-**4. Stop**
+**5. Stop**
 
 ```bash
 docker compose down                                   # keep the data and the model
@@ -60,8 +74,9 @@ the code (http://localhost:8080/v3/api-docs), and a test checks it against the s
 | Method | Path | Purpose | Success | Errors |
 |---|---|---|---|---|
 | `POST` | `/clients` | Create a client | `201` | `400`, `409` |
-| `POST` | `/clients/{id}/documents` | Add a document to a client. It is stored as `pending` and indexed in the background, usually within seconds. The same content twice for one client is `409` | `201` | `400`, `404`, `409` |
-| `GET` | `/clients/{id}/documents/{documentId}` | A client's document with its indexing `status`: `pending`, `indexed` (found by search) or `failed` | `200` | `400`, `404` |
+| `POST` | `/clients/{id}/documents` | Add a document to a client. It is stored as `pending`, indexed in the background (usually within seconds), then summarized. The same content twice for one client is `409` | `201` | `400`, `404`, `409` |
+| `GET` | `/clients/{id}/documents/{documentId}` | A client's document with its indexing `status` (`pending`, `indexed` — found by search — or `failed`), its `summary` and `summary_status` (`pending`, `done` or `failed`) | `200` | `400`, `404` |
+| `GET` | `/clients/{id}/documents/search?q=` | This client's documents matching `q` by meaning | `200` | `400`, `404`, `503` |
 | `GET` | `/search?q=` | Clients and documents matching `q` | `200` | `400`, `503` |
 
 
@@ -89,11 +104,12 @@ curl -s -X POST localhost:8080/clients/b33ac193-d3c4-4d10-81bd-11a0195aff8c/docu
 ```json
 { "id": "40b89c4e-99c2-487a-bc52-a27c4f7259e0", "client_id": "b33ac193-d3c4-4d10-81bd-11a0195aff8c",
   "title": "Driving licence", "content": "Photocard driving licence. ...", "created_at": "2026-12-01T21:23:21.481752Z",
-  "status": "pending" }
+  "status": "pending", "summary": null, "summary_status": "pending" }
 ```
 
 A few seconds later `GET /clients/b33ac193-…/documents/40b89c4e-…` returns the same document with
-`"status": "indexed"`: from then on it is found by search.
+`"status": "indexed"`: from then on it is found by search. Then the chat model writes its summary:
+`"summary_status": "done"` and `"summary": "…"`.
 
 Search — `GET /search?q=Garcia` on the demo data (contents shortened):
 
@@ -140,21 +156,22 @@ Errors are [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) (`
 
 ## Architecture
 
-One stateless service in front of PostgreSQL and a local embedding model. All state, including the indexing queue,
-lives in the database.
+One stateless service in front of PostgreSQL and two local models in Ollama: an embedding model (search) and a chat
+model (summaries). All state, including the indexing and summary queues, lives in the database.
 
 ![Architecture](docs/architecture.jpg)
 
 - **api** turns HTTP into calls and back: validates and normalizes input (the service gets only valid values),
   maps exceptions to RFC 9457 Problem Details.
-- **service** holds the use cases. `DocumentService` stores a document as pending and searches documents;
-  `DocumentIndexer` makes pending documents searchable in the background; `SearchService` only combines the client
-  and document results.
-- **persistence** is explicit SQL via `JdbcClient`, no business logic; **embedding** is the only place that knows
-  what text goes to the model and how its failures look. Spring AI is used only as the client to the model.
+- **service** holds the use cases. `DocumentService` stores a document as pending and searches documents (all, or
+  one client's); `DocumentIndexer` makes pending documents searchable in the background; `DocumentSummarizer` then
+  writes their summaries; `SearchService` only combines the client and document results.
+- **persistence** is explicit SQL via `JdbcClient`, no business logic; **embedding** and **summary** are the only
+  places that know what text goes to each model and how its failures look. Spring AI is used only as the client to
+  the models.
 
 Stack: Kotlin, Spring Boot 4, PostgreSQL 17 + pgvector, Flyway, Spring JDBC (`JdbcClient`), Spring AI (only as an
-adapter to the embedding model), Ollama, JUnit 5 + Testcontainers.
+adapter to the models), Ollama, JUnit 5 + Testcontainers.
 
 ## How search works
 
@@ -192,7 +209,7 @@ something for any query.
 | **Every chunk compared, no vector index** | Exact and simple; the data volume is small | HNSW index + top-K: approximate, more settings; needed only at large volumes |
 | **Absolute threshold** on the score | Cuts off-topic queries | A threshold relative to the best hit: for a nonsense query it still returns "the best of the noise" |
 | **Duplicates rejected by unique indexes**: a client's email (case-insensitive), a client's document content (whatever its title) | A client retrying a request after a network error must not create a copy; the database decides, so two concurrent equal requests cannot both pass | A check in code alone (two requests pass it together); an `Idempotency-Key` header (stored keys and responses — more than the task needs) |
-
+| **Summaries by a local chat model** in the same Ollama (`qwen2.5:1.5b`) | No keys; KYC documents (passports, payslips) stay on our side; no new service | A hosted LLM API: keys, cost, and clients' documents sent to a third party. An extractive summary from the existing embeddings: an excerpt, not a summary |
 ## Search quality
 
 Semantic search cannot be checked with a mocked model, so it is measured on the real one with a labelled set: the demo
@@ -265,7 +282,9 @@ chunks. The sets are small and labelled by the author: a signal, not statistics.
   taken on the next run.
 - **A retried upload** gets `409`, not a second copy: a document is a duplicate if its client already has exactly the
   same content, whatever the title.
-
+- **Chat model unavailable or not downloaded yet** (connection refused, timeout, a 5xx, or Ollama's `404` for a model
+  still being pulled): summaries stay `pending` and are retried every second, without counting as failed attempts.
+  Search and uploads are not affected.
 ## Next steps
 
 | Step | When |
@@ -276,7 +295,7 @@ chunks. The sets are small and labelled by the author: a signal, not statistics.
 | More workers, or a broker (Kafka) fed through a transactional outbox | Many uploads: the database queue scales with workers on several instances (`SKIP LOCKED`); a broker when other services must react to uploads |
 | HNSW index + top-K nearest chunks | Many chunks: the exact scan gets slow (not measured where) |
 | `pg_trgm` GIN index for clients | ~100 000s of clients |
-| Filter by client (`/search?q=…&client_id=…`) | "John's address proof" — mixed queries are not parsed today |
+| Choose the chat model by measurement (2–3 candidates on the demo documents: time per document, quality) | Before relying on summaries: `qwen2.5:1.5b` was taken without one |
 | Circuit breaker on the model client | Several instances under load |
 
 ## Accepted limitations
@@ -287,6 +306,7 @@ chunks. The sets are small and labelled by the author: a signal, not statistics.
 - **Indexing takes seconds per document**: embeddings run on CPU — Docker on macOS has no GPU access (~0.55 s per full
   chunk of ~260 tokens on an Apple M4 Pro, so up to ~6 s for the largest document), and one worker indexes one
   document at a time.
+- **Summaries are not measured**: neither their quality nor the time per document.
 - **No authentication**, and clients are not tied to an advisor — out of scope of the task.
 - **No listing, editing or deleting** clients and documents — only a document can be read, to follow its indexing;
   a `failed` document is not retried by the API. **No pagination** (10 clients + 10 documents per search).

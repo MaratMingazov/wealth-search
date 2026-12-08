@@ -133,6 +133,21 @@ class DocumentSchemaTest {
 	}
 
 	@Test
+	fun `a document starts without a summary, pending, and only known summary statuses are accepted`() {
+		val documentId = insertDocument()
+
+		val row = jdbc.sql("SELECT summary, summary_status, summary_attempts FROM document WHERE id = :id")
+			.param("id", documentId)
+			.query { rs, _ -> Triple(rs.getString("summary"), rs.getString("summary_status"), rs.getInt("summary_attempts")) }
+			.single()
+		assertEquals(Triple(null, "pending", 0), row)
+
+		assertFailsWith<DataIntegrityViolationException> {
+			jdbc.sql("UPDATE document SET summary_status = 'indexed' WHERE id = :id").param("id", documentId).update()
+		}
+	}
+
+	@Test
 	fun `chunk index is unique within a document`() {
 		val documentId = insertDocument()
 		insertChunk(documentId, 0)

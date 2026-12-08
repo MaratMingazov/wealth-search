@@ -20,10 +20,11 @@ services:
     ports:
       - "11434:11434"
     volumes:
-      # Models are kept between restarts: the first start downloads ~670 MB, later starts reuse it.
+      # Models are kept between restarts: the first start downloads ~1.7 GB, later starts reuse them.
       - ollama-data:/root/.ollama
-    # Start the server, wait until it answers, then pull the embedding model. The pull runs on every start but is
-    # quick once the model is in the volume; if it fails (e.g. offline), the server keeps running with what it has.
+    # Start the server, wait until it answers, then pull the models: the embedding model (search) first, then the chat
+    # model (document summaries). Pulls run on every start but are quick once a model is in the volume; if one fails
+    # (e.g. offline), the server keeps running with what it has.
     entrypoint:
       - /bin/sh
       - -c
@@ -31,8 +32,10 @@ services:
         ollama serve &
         until ollama list > /dev/null 2>&1; do sleep 1; done
         ollama pull mxbai-embed-large
+        ollama pull qwen2.5:1.5b
         wait
-    # Healthy only once the model is available, not merely when the server is up.
+    # Healthy once the embedding model is available, not merely when the server is up. The chat model is not waited
+    # for: summaries are optional, and the app keeps them pending until the model is there.
     healthcheck:
       test: ["CMD", "ollama", "show", "mxbai-embed-large"]
       interval: 5s
@@ -48,7 +51,8 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/wealth_search
       OLLAMA_BASE_URL: http://ollama:11434
-    # Ollama is healthy only once the embedding model is downloaded: on the first start the app waits for it.
+    # Ollama is healthy only once the embedding model is downloaded: on the first start the app waits for it (not for
+    # the chat model, which is pulled after it).
     depends_on:
       postgres:
         condition: service_healthy

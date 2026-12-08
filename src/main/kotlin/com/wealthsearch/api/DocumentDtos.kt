@@ -43,6 +43,14 @@ data class DocumentResponse(
 		allowableValues = ["pending", "indexed", "failed"],
 	)
 	val status: String,
+	@field:Schema(description = "A short summary of the content, written by a language model; null until `summary_status` is `done`.")
+	val summary: String?,
+	@field:Schema(
+		description = """`pending`: being written in the background, after indexing; `done`: `summary` is set;
+`failed`: could not be written and will not be retried. Independent of `status`: a document is searchable without a summary.""",
+		allowableValues = ["pending", "done", "failed"],
+	)
+	val summaryStatus: String,
 ) {
 	companion object {
 		fun from(document: Document) = DocumentResponse(
@@ -52,6 +60,8 @@ data class DocumentResponse(
 			content = document.content,
 			createdAt = document.createdAt,
 			status = document.status.name.lowercase(),
+			summary = document.summary,
+			summaryStatus = document.summaryStatus.name.lowercase(),
 		)
 	}
 }

@@ -88,9 +88,9 @@ class OpenApiSpecTest {
 			"#/components/schemas/DocumentResponse",
 			ref("$createDocument/responses/201/content/application~1json/schema"),
 		)
-		// The contract's fields, plus the indexing status (response models may be extended).
+		// The contract's fields, plus the indexing and summary state (response models may be extended).
 		assertEquals(
-			setOf("id", "client_id", "title", "content", "created_at", "status"),
+			setOf("id", "client_id", "title", "content", "created_at", "status", "summary", "summary_status"),
 			keys("/components/schemas/DocumentResponse/properties"),
 		)
 		assertEquals(
@@ -114,6 +114,13 @@ class OpenApiSpecTest {
 			"#/components/schemas/DocumentResponse",
 			ref("$getDocument/responses/200/content/application~1json/schema"),
 		)
+	}
+
+	@Test
+	fun `a document carries its summary and summary status`() {
+		val properties = "/components/schemas/DocumentResponse/properties"
+		assertEquals("string", at("$properties/summary/type").asString())
+		assertEquals(listOf("pending", "done", "failed"), elements(at("$properties/summary_status/enum")).map { it.asString() })
 	}
 
 	private val search = "/paths/~1search/get"

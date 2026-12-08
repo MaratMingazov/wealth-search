@@ -7,6 +7,7 @@ import com.wealthsearch.domain.DocumentStatus
 import com.wealthsearch.domain.EmbeddedChunk
 import com.wealthsearch.domain.NewClient
 import com.wealthsearch.domain.NewDocument
+import com.wealthsearch.domain.SummaryStatus
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -228,6 +229,78 @@ class DocumentRepositoryTest {
 			.query { rs, _ -> rs.getInt("attempts") to rs.getString("last_error") }.single()
 		assertEquals(2, attempts)
 		assertEquals("boom again", lastError)
+	}
+
+	// --- summary queue ---
+
+	@Test
+	fun `the summary queue gives the oldest document whose indexing is over`() {
+		val newer = documents.insert(clientId, NewDocument("Payslip", "Net pay £3,412.75"))
+		val older = documents.insert(clientId, bill)
+		val failedIndexing = documents.insert(clientId, NewDocument("Statement", "Closing balance £12,000"))
+		val stillIndexing = documents.insert(clientId, NewDocument("Passport", "Number 533918274"))
+		setCreatedAt(newer.id, "2026-12-02T10:00:00Z")
+		setCreatedAt(older.id, "2026-12-02T09:00:00Z")
+		setCreatedAt(failedIndexing.id, "2026-12-02T08:30:00Z")
+		setCreatedAt(stillIndexing.id, "2026-12-02T08:00:00Z")
+		documents.markIndexed(newer.id)
+		documents.markIndexed(older.id)
+		documents.recordFailure(failedIndexing.id, "boom", maxAttempts = 1)
+
+		// The oldest, stillIndexing, is skipped: indexing first. A failed indexing still gets a summary.
+		assertEquals(failedIndexing.id, documents.lockNextPendingSummary()?.id)
+	}
+
+	@Test
+	fun `a document waiting for indexing is not taken for a summary`() {
+		documents.insert(clientId, bill)
+
+		assertNull(documents.lockNextPendingSummary())
+	}
+
+	@Test
+	fun `saving a summary marks it done and takes the document off the summary queue`() {
+		val stored = documents.insert(clientId, bill)
+		documents.markIndexed(stored.id)
+
+		documents.saveSummary(stored.id, "An electricity bill for John Doe.")
+
+		val found = documents.find(clientId, stored.id)
+		assertEquals("An electricity bill for John Doe.", found?.summary)
+		assertEquals(SummaryStatus.DONE, found?.summaryStatus)
+		assertNull(documents.lockNextPendingSummary())
+	}
+
+	@Test
+	fun `a summary failure keeps it pending until the attempt limit, then fails it`() {
+		val stored = documents.insert(clientId, bill)
+		documents.markIndexed(stored.id)
+
+		documents.recordSummaryFailure(stored.id, "boom", maxAttempts = 2)
+		assertEquals(SummaryStatus.PENDING, documents.find(clientId, stored.id)?.summaryStatus)
+
+		documents.recordSummaryFailure(stored.id, "boom again", maxAttempts = 2)
+		val found = documents.find(clientId, stored.id)
+		assertEquals(SummaryStatus.FAILED, found?.summaryStatus)
+		assertNull(found?.summary)
+		// Indexing is not affected: the document is still searchable.
+		assertEquals(DocumentStatus.INDEXED, found?.status)
+		assertNull(documents.lockNextPendingSummary())
+		val (attempts, error) = jdbc.sql("SELECT summary_attempts, summary_error FROM document WHERE id = :id").param("id", stored.id)
+			.query { rs, _ -> rs.getInt("summary_attempts") to rs.getString("summary_error") }.single()
+		assertEquals(2, attempts)
+		assertEquals("boom again", error)
+	}
+
+	@Test
+	fun `search returns the document with its summary`() {
+		val id = store("Electricity bill", "Account holder: John Doe." to vector(0))
+		documents.saveSummary(id, "An electricity bill for John Doe.")
+
+		val hit = documents.search(query, minScore = -1.0, limit = 10).single()
+
+		assertEquals("An electricity bill for John Doe.", hit.document.summary)
+		assertEquals(SummaryStatus.DONE, hit.document.summaryStatus)
 	}
 
 	@Test

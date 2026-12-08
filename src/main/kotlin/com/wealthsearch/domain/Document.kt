@@ -15,6 +15,12 @@ data class NewDocument(
  */
 enum class DocumentStatus { PENDING, INDEXED, FAILED }
 
+/**
+ * Where a document's summary is: written by a chat model in the background, independently of indexing.
+ * [FAILED] ones are not retried; [Document.summary] is set only when [DONE].
+ */
+enum class SummaryStatus { PENDING, DONE, FAILED }
+
 data class Document(
 	val id: UUID,
 	val clientId: UUID,
@@ -22,6 +28,8 @@ data class Document(
 	val content: String,
 	val createdAt: OffsetDateTime,
 	val status: DocumentStatus,
+	val summary: String? = null,
+	val summaryStatus: SummaryStatus = SummaryStatus.PENDING,
 )
 
 /** Who a found document belongs to: enough to show it, without the client's full record. */

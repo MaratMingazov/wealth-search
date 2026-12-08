@@ -14,13 +14,19 @@ spring:
     clients:
       # The only HTTP client is the one to Ollama. Without timeouts a hung model server holds the request forever.
       connect-timeout: 2s
-      # The model answers once all chunks are embedded: ~6 s for the largest document on CPU (10 chunks, ~0.55 s each).
-      read-timeout: 30s
+      # Shared by both models. Embeddings: ~6 s for the largest document on CPU (10 chunks, ~0.55 s each). A summary of
+      # the largest document by the chat model is longer (not measured yet): a timeout counts as an outage and would be
+      # retried forever, so the limit is generous. The cost: a hung model holds a /search request this long before 503.
+      read-timeout: 120s
   ai:
     model:
-      # Only embeddings are used; the Ollama starter would also configure chat and decision models.
-      chat: none
+      # Embeddings for search, chat for document summaries; the decision model is not used.
+      chat: ollama
       decision: none
+    retry:
+      # Spring AI retries the chat model (not the embedding model) up to 10 times with a growing backoff, inside the
+      # summary worker's transaction. The worker retries on its own schedule anyway, so no retries here.
+      max-attempts: 0
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
       embedding:
@@ -28,6 +34,16 @@ spring:
         model: mxbai-embed-large
         # Chunks are cut well below the model window; fail loudly instead of silently dropping the end of a text.
         truncate: false
+      chat:
+        # Chosen without measurement (NOTES, F6); a setting only — no schema depends on it.
+        model: qwen2.5:1.5b
+        # Low: a summary should restate facts, the same each time, not be creative.
+        temperature: 0.2
+        # Context window in tokens. The largest document (10 000 characters, ~2 500 tokens) plus the prompt must fit:
+        # Ollama silently drops the start of a longer prompt.
+        num-ctx: 8192
+        # A cap on the answer (2-3 sentences need far fewer): bounds the time of one call.
+        num-predict: 300
 
 wealth-search:
   embedding:
@@ -42,6 +58,13 @@ wealth-search:
     # How often the worker looks for pending documents when the queue is empty.
     poll-interval: 1s
     # Failures other than an unavailable model before a document is marked failed.
+    max-attempts: 3
+  summary:
+    # Background summaries of documents by the chat model (DocumentSummarizer); tests switch it off.
+    enabled: true
+    # How often the worker looks for documents waiting for a summary when there are none.
+    poll-interval: 1s
+    # Failures other than an unavailable model before a summary is marked failed.
     max-attempts: 3
   search:
     # Documents whose closest chunk is less similar to the query than this are not relevant.

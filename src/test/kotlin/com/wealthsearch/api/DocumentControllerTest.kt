@@ -5,6 +5,7 @@ import com.wealthsearch.domain.Document
 import com.wealthsearch.domain.DocumentHit
 import com.wealthsearch.domain.DocumentStatus
 import com.wealthsearch.domain.NewDocument
+import com.wealthsearch.domain.SummaryStatus
 import com.wealthsearch.embedding.EmbeddingUnavailableException
 import com.wealthsearch.service.ClientNotFoundException
 import com.wealthsearch.service.DocumentAlreadyExistsException
@@ -162,6 +163,33 @@ class DocumentControllerTest {
 			jsonPath("$.id") { value(documentId.toString()) }
 			jsonPath("$.client_id") { value(clientId.toString()) }
 			jsonPath("$.status") { value("indexed") }
+		}
+	}
+
+	@Test
+	fun `returns the document's summary once it is written`() {
+		whenever(documents.find(clientId, documentId)).thenReturn(
+			Document(
+				documentId, clientId, "Electricity bill", "Account holder: John Doe.", createdAt, DocumentStatus.INDEXED,
+				summary = "An electricity bill for John Doe.", summaryStatus = SummaryStatus.DONE,
+			),
+		)
+
+		mockMvc.get("/clients/$clientId/documents/$documentId").andExpect {
+			status { isOk() }
+			jsonPath("$.summary") { value("An electricity bill for John Doe.") }
+			jsonPath("$.summary_status") { value("done") }
+		}
+	}
+
+	@Test
+	fun `a new document has no summary yet`() {
+		echoService()
+
+		postDocument("""{"title": "Electricity bill", "content": "Account holder: John Doe."}""").andExpect {
+			status { isCreated() }
+			jsonPath("$.summary") { value(null as Any?) }
+			jsonPath("$.summary_status") { value("pending") }
 		}
 	}
 
