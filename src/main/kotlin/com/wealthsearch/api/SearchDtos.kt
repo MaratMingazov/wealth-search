@@ -70,10 +70,12 @@ data class ClientSummaryResponse(
 
 fun SearchHit.toResponse(): SearchHitResponse = when (this) {
 	is ClientHit -> ClientSearchHit(match = match.name.lowercase(), client = ClientResponse.from(client))
-	is DocumentHit -> DocumentSearchHit(
-		score = score,
-		document = DocumentResponse.from(document),
-		client = ClientSummaryResponse(client.id, client.firstName, client.lastName),
-		snippet = snippet,
-	)
+	is DocumentHit -> toResponse()
 }
+
+fun DocumentHit.toResponse() = DocumentSearchHit(
+	score = score,
+	document = DocumentResponse.from(document),
+	client = ClientSummaryResponse(client.id, client.firstName, client.lastName),
+	snippet = snippet,
+)

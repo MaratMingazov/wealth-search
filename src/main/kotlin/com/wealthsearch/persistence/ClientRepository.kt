@@ -29,6 +29,13 @@ class ClientRepository(private val jdbc: JdbcClient) {
 			.query { rs, _ -> rs.toClient() }
 			.single()
 
+	/** Whether a client with this id exists; a primary key lookup. */
+	fun exists(id: UUID): Boolean =
+		jdbc.sql("SELECT EXISTS (SELECT 1 FROM client WHERE id = :id)")
+			.param("id", id)
+			.query(Boolean::class.java)
+			.single()
+
 	/**
 	 * Clients in which **every** word occurs (case-insensitive) in at least one of first name, last name, email or
 	 * description, best match first. Words are matched literally: `%` and `_` are not wildcards.

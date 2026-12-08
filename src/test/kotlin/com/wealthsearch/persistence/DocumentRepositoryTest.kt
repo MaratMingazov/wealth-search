@@ -87,9 +87,9 @@ class DocumentRepositoryTest {
 		assertEquals(1.0, rows[1].third, 1e-6)
 	}
 
-	/** Stores a document of the current client with one chunk per (text, vector) pair. */
-	private fun store(title: String, vararg chunks: Pair<String, FloatArray>): UUID {
-		val document = documents.insert(clientId, NewDocument(title, chunks.joinToString(" ") { it.first }))
+	/** Stores a document of [client] (by default the current one) with one chunk per (text, vector) pair. */
+	private fun store(title: String, vararg chunks: Pair<String, FloatArray>, client: UUID = clientId): UUID {
+		val document = documents.insert(client, NewDocument(title, chunks.joinToString(" ") { it.first }))
 		documents.insertChunks(document.id, chunks.map { EmbeddedChunk(it.first, it.second) })
 		return document.id
 	}
@@ -137,6 +137,35 @@ class DocumentRepositoryTest {
 		assertEquals("Electricity bill", hit.document.title)
 		assertEquals("Account holder: John Doe. Supply address: 12 High Street.", hit.document.content)
 		assertEquals(ClientSummary(clientId, "John", "Doe"), hit.client)
+	}
+
+	@Test
+	fun `search with a client id returns only that client's documents`() {
+		val johns = store("John's bill", "close" to vector(0))
+		val maria = clients.insert(NewClient("Maria", "Garcia", "maria@example.com", null, emptyList())).id
+		store("Maria's bill", "close" to vector(0), client = maria)
+
+		val hits = documents.search(query, minScore = -1.0, limit = 10, clientId = clientId)
+
+		assertEquals(listOf(johns), hits.map { it.document.id })
+	}
+
+	@Test
+	fun `search without a client id returns documents of all clients`() {
+		val johns = store("John's bill", "close" to vector(0))
+		val maria = clients.insert(NewClient("Maria", "Garcia", "maria@example.com", null, emptyList())).id
+		val marias = store("Maria's bill", "close" to vector(0), client = maria)
+
+		val hits = documents.search(query, minScore = -1.0, limit = 10)
+
+		assertEquals(setOf(johns, marias), hits.map { it.document.id }.toSet())
+	}
+
+	@Test
+	fun `search with a client id of a client without documents finds nothing`() {
+		store("John's bill", "close" to vector(0))
+
+		assertEquals(emptyList(), documents.search(query, minScore = -1.0, limit = 10, clientId = UUID.randomUUID()))
 	}
 
 	@Test

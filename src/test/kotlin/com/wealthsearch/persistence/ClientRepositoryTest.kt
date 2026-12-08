@@ -12,6 +12,8 @@ import org.springframework.dao.DuplicateKeyException
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -52,5 +54,19 @@ class ClientRepositoryTest {
 		clients.insert(john)
 
 		assertFailsWith<DuplicateKeyException> { clients.insert(john.copy(firstName = "Johnny")) }
+	}
+
+	@Test
+	fun `exists is true for a stored client`() {
+		val stored = clients.insert(john)
+
+		assertTrue(clients.exists(stored.id))
+	}
+
+	@Test
+	fun `exists is false for an unknown id`() {
+		clients.insert(john)
+
+		assertFalse(clients.exists(UUID.randomUUID()))
 	}
 }

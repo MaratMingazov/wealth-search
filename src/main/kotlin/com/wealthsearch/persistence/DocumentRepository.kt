@@ -103,14 +103,15 @@ class DocumentRepository(private val jdbc: JdbcClient) {
 
 	/**
 	 * Documents closest in meaning to [embedding], best first, at most [limit]. A document's score is the cosine
-	 * similarity of its closest chunk; documents scoring below [minScore] are left out.
+	 * similarity of its closest chunk; documents scoring below [minScore] are left out. With [clientId], only that
+	 * client's documents are searched.
 	 *
 	 * Only indexed documents have chunks, so pending and failed ones are never found.
 	 *
 	 * Compares the query with every chunk (no index): exact, and fast at this scale. With an HNSW index the query
 	 * would first take the K nearest chunks, since that is the only question the index answers.
 	 */
-	fun search(embedding: FloatArray, minScore: Double, limit: Int): List<DocumentHit> =
+	fun search(embedding: FloatArray, minScore: Double, limit: Int, clientId: UUID? = null): List<DocumentHit> =
 		jdbc.sql(
 			"""
 			WITH best AS (
@@ -118,6 +119,10 @@ class DocumentRepository(private val jdbc: JdbcClient) {
 			    SELECT DISTINCT ON (document_id)
 			           document_id, content, 1 - (embedding <=> CAST(:embedding AS vector)) AS score
 			    FROM document_chunk
+			    -- The client filter is applied here, before the distances are computed, not after: only the client's
+			    -- chunks are compared. The CAST tells Postgres the type of :clientId, which it cannot infer from NULL.
+			    WHERE CAST(:clientId AS uuid) IS NULL
+			       OR document_id IN (SELECT id FROM document WHERE client_id = CAST(:clientId AS uuid))
 			    ORDER BY document_id, embedding <=> CAST(:embedding AS vector), chunk_index
 			)
 			SELECT d.id, d.client_id, d.title, d.content, d.created_at, d.status,
@@ -133,6 +138,7 @@ class DocumentRepository(private val jdbc: JdbcClient) {
 			.param("embedding", toVectorLiteral(embedding))
 			.param("minScore", minScore)
 			.param("limit", limit)
+			.param("clientId", clientId)
 			.query { rs, _ ->
 				DocumentHit(
 					document = rs.toDocument(),

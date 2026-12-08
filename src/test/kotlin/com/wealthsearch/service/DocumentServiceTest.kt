@@ -78,7 +78,7 @@ class DocumentServiceTest {
 		val failing = mock<DocumentRepository> { on { insert(any(), any()) } doThrow check }
 
 		val thrown = assertFailsWith<DataIntegrityViolationException> {
-			DocumentService(failing, Embedder(FakeEmbeddingModel(), "", ""), 0.0).create(clientId, bill)
+			DocumentService(failing, clients, Embedder(FakeEmbeddingModel(), "", ""), 0.0).create(clientId, bill)
 		}
 
 		assertSame(check, thrown)
@@ -124,13 +124,35 @@ class DocumentServiceTest {
 	}
 
 	@Test
+	fun `search for a client finds only that client's documents`() {
+		val word = uniqueWord()
+		val content = "Account holder: John Doe. Reference $word."
+		val johns = service.create(clientId, NewDocument("Electricity bill", content))
+		val otherClient = clients.insert(NewClient("Maria", "Garcia", "maria.${UUID.randomUUID()}@example.com", null, emptyList())).id
+		val marias = service.create(otherClient, NewDocument("Electricity bill", content))
+		indexer.indexPending()
+
+		val found = service.searchForClient(clientId, word, limit = 10).map { it.document.id }
+
+		assertTrue(johns.id in found)
+		assertTrue(marias.id !in found)
+	}
+
+	@Test
+	fun `search for an unknown client fails before calling the model`() {
+		assertFailsWith<ClientNotFoundException> { service.searchForClient(UUID.randomUUID(), "address proof", limit = 10) }
+
+		assertEquals(emptyList(), model.received)
+	}
+
+	@Test
 	fun `search applies the relevance threshold`() {
 		val word = uniqueWord()
 		val stored = service.create(clientId, NewDocument("Electricity bill", "Account holder: John Doe. Reference $word."))
 		indexer.indexPending()
 
 		fun searchWith(minScore: Double) =
-			DocumentService(documents, Embedder(FakeEmbeddingModel(), "", ""), minScore).search(word, 10)
+			DocumentService(documents, clients, Embedder(FakeEmbeddingModel(), "", ""), minScore).search(word, 10)
 
 		// The query shares one word of eight with the document: similar, but far from identical.
 		assertTrue(searchWith(0.0).any { it.document.id == stored.id })

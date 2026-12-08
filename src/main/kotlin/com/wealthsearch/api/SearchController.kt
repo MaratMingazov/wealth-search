@@ -12,8 +12,6 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
-class InvalidSearchQueryException(message: String) : RuntimeException(message)
-
 @RestController
 @Tag(name = "Search")
 class SearchController(private val search: SearchService) {
@@ -51,15 +49,5 @@ Nothing found is an empty array.""",
 	fun search(
 		@Parameter(description = "Search text; at least 2 characters after trimming.", schema = Schema(minLength = MIN_QUERY_LENGTH))
 		@RequestParam q: String,
-	): List<SearchHitResponse> {
-		val query = q.trim()
-		if (query.length < MIN_QUERY_LENGTH) {
-			throw InvalidSearchQueryException("Query parameter 'q' must be at least $MIN_QUERY_LENGTH characters")
-		}
-		return search.search(query).map { it.toResponse() }
-	}
-
-	companion object {
-		const val MIN_QUERY_LENGTH = 2
-	}
+	): List<SearchHitResponse> = search.search(searchQuery(q)).map { it.toResponse() }
 }

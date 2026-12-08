@@ -1,17 +1,24 @@
 package com.wealthsearch.api
 
+import com.wealthsearch.domain.ClientSummary
 import com.wealthsearch.domain.Document
+import com.wealthsearch.domain.DocumentHit
 import com.wealthsearch.domain.DocumentStatus
 import com.wealthsearch.domain.NewDocument
+import com.wealthsearch.embedding.EmbeddingUnavailableException
 import com.wealthsearch.service.ClientNotFoundException
 import com.wealthsearch.service.DocumentAlreadyExistsException
 import com.wealthsearch.service.DocumentNotFoundException
 import com.wealthsearch.service.DocumentService
+import com.wealthsearch.service.SearchService
 import org.hamcrest.Matchers.contains
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.springframework.web.client.ResourceAccessException
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.http.MediaType
@@ -175,5 +182,84 @@ class DocumentControllerTest {
 			status { isBadRequest() }
 			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
 		}
+	}
+
+	// --- GET /clients/{id}/documents/search ---
+
+	private fun searchDocuments(q: String?, client: String = clientId.toString()): ResultActionsDsl =
+		mockMvc.get("/clients/$client/documents/search") { if (q != null) param("q", q) }
+
+	@Test
+	fun `searches the client's documents and returns document hits`() {
+		val document = Document(documentId, clientId, "Electricity bill", "Account holder: John Doe.", createdAt, DocumentStatus.INDEXED)
+		whenever(documents.searchForClient(clientId, "address proof", SearchService.DOCUMENT_LIMIT))
+			.thenReturn(listOf(DocumentHit(document, ClientSummary(clientId, "John", "Doe"), 0.71, "Account holder: John Doe.")))
+
+		// "search" is routed here, not taken for a {documentId} of get().
+		searchDocuments("  address proof ").andExpect {
+			status { isOk() }
+			content { contentType(MediaType.APPLICATION_JSON) }
+			jsonPath("$.length()") { value(1) }
+			jsonPath("$[0].type") { value("document") }
+			jsonPath("$[0].score") { value(0.71) }
+			jsonPath("$[0].document.id") { value(documentId.toString()) }
+			jsonPath("$[0].document.client_id") { value(clientId.toString()) }
+			jsonPath("$[0].client.first_name") { value("John") }
+			jsonPath("$[0].snippet") { value("Account holder: John Doe.") }
+		}
+	}
+
+	@Test
+	fun `nothing found in the client's documents is an empty array`() {
+		whenever(documents.searchForClient(any(), any(), any())).thenReturn(emptyList())
+
+		searchDocuments("pizza recipe").andExpect {
+			status { isOk() }
+			content { json("[]") }
+		}
+	}
+
+	@Test
+	fun `searching the documents of an unknown client is 404`() {
+		whenever(documents.searchForClient(any(), any(), any())).thenThrow(ClientNotFoundException(clientId))
+
+		searchDocuments("address proof").andExpect {
+			status { isNotFound() }
+			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+			jsonPath("$.detail") { value("Client $clientId not found") }
+		}
+	}
+
+	@Test
+	fun `searching documents is 503 when the embedding model is unavailable`() {
+		whenever(documents.searchForClient(any(), any(), any()))
+			.thenThrow(EmbeddingUnavailableException(ResourceAccessException("Read timed out")))
+
+		searchDocuments("address proof").andExpect {
+			status { isServiceUnavailable() }
+			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+		}
+	}
+
+	@Test
+	fun `searching documents rejects a client id that is not a UUID`() {
+		searchDocuments("address proof", client = "not-a-uuid").andExpect {
+			status { isBadRequest() }
+			content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+		}
+		verify(documents, never()).searchForClient(any(), any(), any())
+	}
+
+	@Test
+	fun `searching documents rejects a missing, blank or one-character q`() {
+		searchDocuments(null).andExpect { status { isBadRequest() } }
+		for (q in listOf("", "   ", "a", " a ")) {
+			searchDocuments(q).andExpect {
+				status { isBadRequest() }
+				content { contentType(MediaType.APPLICATION_PROBLEM_JSON) }
+				jsonPath("$.detail") { value("Query parameter 'q' must be at least 2 characters") }
+			}
+		}
+		verify(documents, never()).searchForClient(any(), any(), any())
 	}
 }

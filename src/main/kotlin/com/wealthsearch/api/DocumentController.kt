@@ -1,7 +1,9 @@
 package com.wealthsearch.api
 
 import com.wealthsearch.service.DocumentService
+import com.wealthsearch.service.SearchService
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
@@ -70,4 +73,36 @@ stored as `pending` and indexed in the background, usually within seconds; it is
 	)
 	fun get(@PathVariable id: UUID, @PathVariable documentId: UUID): DocumentResponse =
 		DocumentResponse.from(documents.find(id, documentId))
+
+	// The literal "search" is more specific than {documentId}, so Spring routes it here, not to get().
+	@GetMapping("/search", produces = [MediaType.APPLICATION_JSON_VALUE])
+	@Operation(
+		summary = "Search a client's documents",
+		description = """Documents of this client matched by meaning, as in `/search`: `q` is compared with every
+passage of each of the client's documents, a document scores as its closest passage, documents below a relevance
+threshold are left out. Ordered by `score`, up to ${SearchService.DOCUMENT_LIMIT}. Nothing found is an empty array.""",
+		operationId = "searchClientDocuments",
+	)
+	@ApiResponse(responseCode = "200", description = "Results, possibly empty")
+	@ApiResponse(
+		responseCode = "400",
+		description = "The client id is not a UUID, or `q` is missing or shorter than 2 characters after trimming",
+		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
+	)
+	@ApiResponse(
+		responseCode = "404",
+		description = "Client not found",
+		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
+	)
+	@ApiResponse(
+		responseCode = "503",
+		description = "The embedding model is unavailable; the request can be retried",
+		content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemSchema::class))],
+	)
+	fun search(
+		@PathVariable id: UUID,
+		@Parameter(description = "Search text; at least 2 characters after trimming.", schema = Schema(minLength = MIN_QUERY_LENGTH))
+		@RequestParam q: String,
+	): List<DocumentSearchHit> =
+		documents.searchForClient(id, searchQuery(q), SearchService.DOCUMENT_LIMIT).map { it.toResponse() }
 }

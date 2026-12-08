@@ -4,6 +4,7 @@ import com.wealthsearch.domain.Document
 import com.wealthsearch.domain.DocumentHit
 import com.wealthsearch.domain.NewDocument
 import com.wealthsearch.embedding.Embedder
+import com.wealthsearch.persistence.ClientRepository
 import com.wealthsearch.persistence.DocumentRepository
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.dao.DataIntegrityViolationException
@@ -23,6 +24,7 @@ class DocumentAlreadyExistsException(clientId: UUID) :
 @Service
 class DocumentService(
 	private val documents: DocumentRepository,
+	private val clients: ClientRepository,
 	private val embedder: Embedder,
 	@Value("\${wealth-search.search.min-document-score}") private val minScore: Double,
 ) {
@@ -30,10 +32,19 @@ class DocumentService(
 	/**
 	 * Documents closest in meaning to [query], best first, at most [limit]; documents below the relevance
 	 * threshold are left out, so a query unrelated to every document finds nothing. Only indexed documents
-	 * can be found.
+	 * can be found. With [clientId], only that client's documents.
 	 */
-	fun search(query: String, limit: Int): List<DocumentHit> =
-		documents.search(embedder.embedQuery(query), minScore, limit)
+	fun search(query: String, limit: Int, clientId: UUID? = null): List<DocumentHit> =
+		documents.search(embedder.embedQuery(query), minScore, limit, clientId)
+
+	/**
+	 * [search] within one client's documents. The client is checked first, before the model is called: an unknown
+	 * client is [ClientNotFoundException] even while the model is unavailable.
+	 */
+	fun searchForClient(clientId: UUID, query: String, limit: Int): List<DocumentHit> {
+		if (!clients.exists(clientId)) throw ClientNotFoundException(clientId)
+		return search(query, limit, clientId)
+	}
 
 	/**
 	 * Stores a document as pending; [DocumentIndexer] makes it searchable in the background, so this neither
